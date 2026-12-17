@@ -318,9 +318,9 @@ func commentFor(w storedWalkthrough, full bool) (string, error) {
 		}
 		fmt.Fprintf(&out, "- %s _(scene %d)_\n", forGitHub(w.Tour.Scenes[index].Ask), index+1)
 	}
-	var quoted, found, madeUp int
+	var quoted, found int
 	for _, check := range w.Checks {
-		quoted, found, madeUp = quoted+check.Quoted, found+check.Found, madeUp+check.MadeUp
+		quoted, found = quoted+check.Quoted, found+check.Found
 	}
 	made := w.WrittenAt
 	if at, err := time.Parse(time.RFC3339Nano, w.WrittenAt); err == nil {
@@ -328,9 +328,6 @@ func commentFor(w storedWalkthrough, full bool) (string, error) {
 	}
 	// A commit's id written out is a link to it on GitHub.
 	fmt.Fprintf(&out, "\n<sub>Made by %s's agent with gh hud on %s, from commit %s into `%s`. %d of %d quoted strings were found in the diff", forGitHub(w.Viewer), made, w.HeadSHA, forGitHub(w.Base), found, quoted)
-	if madeUp > 0 {
-		fmt.Fprintf(&out, "; %d more are marked as made up", madeUp)
-	}
 	out.WriteString(". The pictures and the code open in gh hud, which also says what has changed since.</sub>\n\n")
 	out.WriteString(packed)
 	return out.String(), nil
