@@ -1,0 +1,151 @@
+{
+  "kind": "Full stack",
+  "headline": "A failed payment can now be retried from the invoice list",
+  "lede": "Adds a retry button to failed invoice payments, with progress while it runs and a job on the server that spaces out the attempts.",
+  "scenes": [
+    {
+      "group": "see",
+      "title": "A failed payment now offers a retry on its row",
+      "short": "Failed rows offer a retry",
+      "say": "It used to show only a red label.",
+      "inDescription": true,
+      "files": ["components/Invoices/InvoiceRow.tsx", "components/Invoices/RetryToast.tsx"],
+      "picture": {
+        "type": "wording",
+        "rows": [
+          { "when": "A payment has failed", "file": "components/Invoices/InvoiceRow.tsx", "pin": 1, "says": [ "Payment failed", { "text": "Retry payment", "as": "button" } ] },
+          { "when": "The button has been pressed", "file": "components/Invoices/RetryToast.tsx", "pin": 2, "says": [ { "text": "Retrying payment for {the customer}", "as": "heading" }, "This can take up to a minute.", { "text": "View invoice", "as": "button" } ] }
+        ]
+      },
+      "notes": [
+        "**The button appears only on failed rows.** It is hidden while a retry is already running.",
+        "**The toast names the customer.** Its button opens the invoice in a new tab."
+      ],
+      "ask": "Should the button be hidden for invoices older than 90 days, which the bank will refuse anyway?"
+    },
+    {
+      "group": "see",
+      "title": "A retry shows where it is, then says how it ended",
+      "short": "Progress, then an outcome",
+      "say": "The outcome appears in a banner above the list, not on the row.",
+      "inDescription": true,
+      "files": ["components/Invoices/InvoiceRow.tsx", "components/Invoices/RetryBanner.tsx"],
+      "picture": {
+        "type": "wording",
+        "rows": [
+          { "when": "The retry is running", "file": "components/Invoices/InvoiceRow.tsx", "pin": 1, "says": [ "Retrying…", "{attempts so far}%" ] },
+          { "when": "The payment went through", "file": "components/Invoices/RetryBanner.tsx", "says": [ { "text": "Payment received", "as": "heading" }, "The invoice has been marked as paid." ] },
+          { "when": "Every attempt failed", "file": "components/Invoices/RetryBanner.tsx", "says": [ { "text": "Payment failed again", "as": "heading" }, "The bank said: {the reason}" ] }
+        ]
+      },
+      "notes": [
+        "**The percentage is attempts, not time.** Two of five attempts shows as 40%."
+      ]
+    },
+    {
+      "group": "see",
+      "title": "Stopping a retry asks first, and two labels were reworded",
+      "short": "A confirmation, and new wording",
+      "say": "The reworded labels appear everywhere a status is shown.",
+      "inDescription": false,
+      "files": ["components/Invoices/CancelRetryDialog.tsx", "components/Invoices/statusLabels.ts"],
+      "picture": [
+        { "type": "wording", "rows": [
+          { "when": "Asking before it stops", "file": "components/Invoices/CancelRetryDialog.tsx", "says": [ { "text": "Stop retrying?", "as": "heading" }, "The payment will stay failed until you retry again.", { "text": "Keep retrying", "as": "button" }, { "text": "Stop", "as": "button" } ] }
+        ] },
+        { "type": "renames", "pairs": [ ["Payment Failed", "Payment failed"], ["Awaiting Payment", "Waiting for payment"] ] }
+      ],
+      "notes": [
+        "**Stopping does not refund anything.** It only ends the schedule of attempts."
+      ]
+    },
+    {
+      "group": "wired",
+      "title": "One new job owns every retry",
+      "short": "One job owns retries",
+      "say": "The endpoint only queues the job, which makes the attempts and writes the outcome.",
+      "inDescription": true,
+      "files": ["api/routes/invoices.py", "jobs/retry_payment.py", "services/payment_service.py"],
+      "picture": [
+        { "type": "flow", "rows": [
+          [ { "id": "btn", "title": "Retry button", "text": "on the invoice row", "state": "new", "to": ["api"] },
+            { "id": "api", "title": "`POST /invoices/{id}/retry`", "text": "queues the job", "state": "new", "to": ["job"] },
+            { "id": "job", "title": "`retry_payment`", "text": "up to 5 attempts", "state": "new", "to": ["svc"] } ],
+          [ { "id": "svc", "title": "`PaymentService.charge`", "text": "now returns a reason on failure", "state": "changed" } ]
+        ] },
+        { "type": "facts", "items": [ { "label": "Attempts", "value": "5" }, { "label": "Longest wait", "value": "16 min" }, { "label": "New endpoint", "value": "1" } ] }
+      ],
+      "notes": [
+        "**The job is the only writer.** The endpoint never touches the invoice itself."
+      ]
+    },
+    {
+      "group": "wired",
+      "title": "A failed charge now says why, and two status codes changed",
+      "short": "The failure response changed",
+      "say": "Anything that reads the old plain message will find an object there instead.",
+      "inDescription": false,
+      "files": ["api/routes/invoices.py", "services/payment_service.py"],
+      "picture": [
+        { "type": "beforeAfter",
+          "before": { "label": "a declined card", "picture": { "type": "block", "label": "402", "text": "{\"detail\": \"Payment failed\"}" } },
+          "after": { "label": "the same failure", "picture": { "type": "block", "label": "402", "text": "{\"detail\": {\n  \"reason\": \"card_declined\",\n  \"retryable\": true\n}}" } } },
+        { "type": "table", "columns": ["When", "Was", "Now"], "highlightRows": [1], "rows": [
+          ["Invoice already paid", "400", "409"],
+          ["Bank unreachable", "502", "500"]
+        ] }
+      ],
+      "notes": [
+        "**One gets less precise.** An unreachable bank used to answer 502 and now answers a plain 500."
+      ],
+      "ask": "Does anything outside this repository read the old plain-string failure?"
+    },
+    {
+      "group": "read",
+      "title": "Each attempt waits twice as long as the last",
+      "short": "The back-off schedule",
+      "say": "The fifth failure gives up and marks the invoice as failed.",
+      "inDescription": true,
+      "files": ["jobs/retry_payment.py"],
+      "picture": [
+        { "type": "timeline", "points": [
+          { "at": 0, "below": "now", "above": "attempt 1" },
+          { "at": 6, "below": "1 min" },
+          { "at": 19, "below": "3 min" },
+          { "at": 44, "below": "7 min" },
+          { "at": 100, "below": "15 min", "above": "**gives up**", "look": "stop" }
+        ] },
+        { "type": "code", "file": "jobs/retry_payment.py", "pin": 1, "look": [2], "lines": [
+          " MAX_ATTEMPTS = 5",
+          "+delay = BASE_DELAY_SECONDS * 2 ** attempt",
+          "+if attempt >= MAX_ATTEMPTS:",
+          "+    mark_failed(invoice, reason=last_error)"
+        ] }
+      ],
+      "notes": [
+        "**The delay has no upper limit.** Raising `MAX_ATTEMPTS` later would make the last wait very long."
+      ],
+      "ask": "Should the delay be capped, so a later change to the attempt count cannot produce a wait of hours?"
+    },
+    {
+      "group": "read",
+      "title": "Two places where the description and the code disagree",
+      "short": "Description against code",
+      "say": "Neither is necessarily a bug, but the description should match.",
+      "inDescription": false,
+      "files": ["jobs/retry_payment.py", "components/Invoices/InvoiceRow.tsx"],
+      "picture": [
+        { "type": "claims", "rows": [
+          { "says": "retries up to three times", "does": "`MAX_ATTEMPTS` is **5**.", "file": "jobs/retry_payment.py" },
+          { "says": "the retry button is disabled for archived invoices", "does": "Nothing in the row checks whether the invoice is archived.", "file": "components/Invoices/InvoiceRow.tsx" }
+        ] },
+        { "type": "steps", "steps": [
+          { "title": "The user presses Retry payment", "text": "The row switches to its progress state at once.", "where": "components/Invoices/InvoiceRow.tsx" },
+          { "title": "The endpoint queues the job", "text": "It answers before any charge is attempted.", "where": "api/routes/invoices.py" },
+          { "title": "The job charges, waits and charges again", "where": "jobs/retry_payment.py" }
+        ] }
+      ]
+    }
+  ],
+  "decide": [5, 6, 1]
+}

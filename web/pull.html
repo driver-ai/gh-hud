@@ -1,0 +1,955 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>gh hud</title>
+<link rel="icon" href="data:,">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Geist:wght@400;500;600;700&family=Geist+Mono:wght@400;500&display=swap" rel="stylesheet">
+<style>
+:root {
+  /* The dashboard's tokens, so one pull request's page reads as part of it.
+     Layout: a header that stays in sight, then either the pull request (its description beside what the diff is made of)
+     or its walkthrough (a list of scenes beside the scenes themselves). */
+  --bg: #fafafa; --card: #ffffff; --fg: #0a0a0a; --fg-2: #444444; --muted-fg: #737373;
+  --muted: #f5f5f5; --hover: #ebebeb; --border: #e5e5e5;
+  --accent: #0d75ff; --accent-strong: #0060d6; --good: #00a171; --bad: #dc2626;
+  --warn: #bb4d00; --warn-mark: #ff7300; --mark: #a3a3a3; --merged: #8250df; --doing: #d99a00;
+  --shadow: 0 1px 2px 0 rgb(0 0 0 / 0.05);
+  --pop: 0 8px 28px -6px rgb(0 0 0 / 0.18), 0 2px 6px -2px rgb(0 0 0 / 0.08);
+  --font: "Geist", ui-sans-serif, system-ui, -apple-system, "Segoe UI", sans-serif;
+  --mono: "Geist Mono", ui-monospace, "SF Mono", Menlo, monospace;
+  --accent-soft: color-mix(in srgb, var(--accent) 9%, var(--card));
+  --good-soft: color-mix(in srgb, var(--good) 10%, var(--card));
+  --bad-soft: color-mix(in srgb, var(--bad) 8%, var(--card));
+  --warn-soft: color-mix(in srgb, var(--warn-mark) 11%, var(--card));
+  /* The ground a picture stands on, a shade off the page so the picture reads as a thing on it. */
+  --stage: #f1f1f0; --edge: 24px; --rail: 264px;
+}
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) {
+    color-scheme: dark;
+    --bg: #0a0a0a; --card: #161616; --fg: #fafafa; --fg-2: #d4d4d4; --muted-fg: #a3a3a3;
+    --muted: #1f1f1f; --hover: #2a2a2a; --border: #2e2e2e;
+    --accent: #4d9bff; --accent-strong: #7ab4ff; --good: #2fc296; --bad: #f26464;
+    --warn: #f0965a; --warn-mark: #f08a3c; --mark: #6b6b6b; --merged: #a989f5; --doing: #f2c94c;
+    --shadow: none; --pop: 0 10px 32px -6px rgb(0 0 0 / 0.7), 0 0 0 1px #2e2e2e;
+    --stage: #101010;
+  }
+}
+:root[data-theme="dark"] {
+  color-scheme: dark;
+  --bg: #0a0a0a; --card: #161616; --fg: #fafafa; --fg-2: #d4d4d4; --muted-fg: #a3a3a3;
+  --muted: #1f1f1f; --hover: #2a2a2a; --border: #2e2e2e;
+  --accent: #4d9bff; --accent-strong: #7ab4ff; --good: #2fc296; --bad: #f26464;
+  --warn: #f0965a; --warn-mark: #f08a3c; --mark: #6b6b6b; --merged: #a989f5; --doing: #f2c94c;
+  --shadow: none; --pop: 0 10px 32px -6px rgb(0 0 0 / 0.7), 0 0 0 1px #2e2e2e;
+  --stage: #101010;
+}
+* { box-sizing: border-box; }
+html { scroll-behavior: smooth; scroll-padding-top: 76px; }
+body { margin: 0; background: var(--bg); color: var(--fg); font: 14px/1.45 var(--font); -webkit-font-smoothing: antialiased; }
+button, input { font: inherit; color: inherit; }
+:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; border-radius: 4px; }
+h1, h2, h3, h4, p, ul, ol, figure, blockquote, pre { margin: 0; padding: 0; }
+ul, ol { list-style: none; }
+.mono { font-family: var(--mono); font-size: 0.92em; }
+.muted { color: var(--muted-fg); }
+.add { color: var(--good); } .del { color: var(--bad); }
+.ic { flex: none; }
+[hidden] { display: none !important; }
+
+/* Header */
+.head { position: sticky; top: 0; z-index: 70; display: flex; align-items: center; gap: 12px; height: 52px; padding: 0 var(--edge); background: var(--card); border-bottom: 1px solid var(--border); }
+.brand-mark { display: grid; place-items: center; flex: none; width: 24px; height: 24px; border-radius: 6px; background: var(--fg); color: var(--card); }
+.crumbs { display: flex; align-items: center; gap: 6px; min-width: 0; font-size: 13px; color: var(--muted-fg); white-space: nowrap; }
+.crumbs a { color: inherit; text-decoration: none; }
+.crumbs a:hover { color: var(--fg); }
+.crumbs .sep { opacity: 0.5; }
+.crumbs .no { font-family: var(--mono); }
+.crumbs b { color: var(--fg); font-size: 14px; font-weight: 600; overflow: hidden; text-overflow: ellipsis; }
+.btn { display: inline-flex; align-items: center; gap: 6px; height: 30px; padding: 0 11px; border: 1px solid var(--border); border-radius: 7px; background: var(--card); color: var(--fg); font-size: 13px; font-weight: 500; cursor: pointer; white-space: nowrap; text-decoration: none; }
+.btn:hover { background: var(--muted); }
+.btn.primary { background: var(--fg); border-color: var(--fg); color: var(--card); }
+.btn.primary:hover { background: var(--fg-2); border-color: var(--fg-2); }
+.btn.ghost { border-color: transparent; background: none; color: var(--muted-fg); }
+.btn.ghost:hover { background: var(--muted); color: var(--fg); }
+.btn.icon { width: 30px; padding: 0; justify-content: center; }
+.btn.lg { height: 40px; padding: 0 16px; font-size: 14px; border-radius: 9px; }
+.btn[disabled] { opacity: 0.5; cursor: default; pointer-events: none; }
+kbd { display: inline-grid; place-items: center; min-width: 17px; height: 17px; padding: 0 4px; border-radius: 4px; background: color-mix(in srgb, currentColor 12%, transparent); font: 500 10.5px/1 var(--mono); }
+.av { display: inline-grid; place-items: center; width: 22px; height: 22px; flex: none; overflow: hidden; border-radius: 50%; background: var(--muted); border: 1px solid var(--border); color: var(--fg-2); font: 600 9.5px/1 var(--font); }
+.av img { width: 100%; height: 100%; }
+.chip { display: inline-flex; align-items: center; gap: 5px; height: 22px; padding: 0 8px; border-radius: 6px; border: 1px solid var(--border); background: var(--card); font-size: 12px; font-weight: 500; white-space: nowrap; }
+.chip.warn { color: var(--warn); background: var(--warn-soft); border-color: color-mix(in srgb, var(--warn-mark) 30%, var(--card)); }
+.chip.acc { color: var(--accent-strong); background: var(--accent-soft); border-color: color-mix(in srgb, var(--accent) 28%, var(--card)); }
+.chip.good { color: var(--good); background: var(--good-soft); border-color: color-mix(in srgb, var(--good) 30%, var(--card)); }
+.chip.bad { color: var(--bad); background: var(--bad-soft); border-color: color-mix(in srgb, var(--bad) 30%, var(--card)); }
+.chip.merged { color: var(--merged); background: color-mix(in srgb, var(--merged) 9%, var(--card)); border-color: color-mix(in srgb, var(--merged) 30%, var(--card)); }
+
+/* The pull request */
+.pr { max-width: 1120px; margin: 0 auto; padding: 36px var(--edge) 80px; }
+.pr h1 { font-size: 28px; line-height: 1.2; font-weight: 600; letter-spacing: -0.02em; text-wrap: balance; }
+.pr h1 .no { font-family: var(--mono); font-weight: 400; font-size: 22px; color: var(--muted-fg); margin-right: 8px; }
+.pr-meta { display: flex; align-items: center; flex-wrap: wrap; gap: 10px; margin-top: 14px; font-size: 13px; color: var(--muted-fg); }
+.pr-meta b { color: var(--fg); font-weight: 500; }
+.pr-grid { display: grid; grid-template-columns: minmax(0, 1fr) 400px; gap: 24px; margin-top: 30px; align-items: start; }
+.card { border: 1px solid var(--border); border-radius: 12px; background: var(--card); box-shadow: var(--shadow); }
+.card-h { display: flex; align-items: center; gap: 8px; padding: 12px 16px; border-bottom: 1px solid var(--border); font-size: 13px; font-weight: 600; }
+.desc { position: relative; padding: 16px 18px 18px; font-size: 14px; line-height: 1.6; color: var(--fg-2); overflow-wrap: anywhere; }
+.desc.clamp { max-height: 560px; overflow: hidden; }
+.desc.clamp::after { content: ''; position: absolute; left: 0; right: 0; bottom: 0; height: 90px; background: linear-gradient(transparent, var(--card)); pointer-events: none; }
+.desc-more { display: flex; justify-content: center; padding: 0 0 14px; }
+.desc > * + * { margin-top: 12px; }
+.desc h3 { font-size: 15px; font-weight: 600; color: var(--fg); }
+.desc h3:not(:first-child) { margin-top: 20px; }
+.desc h4 { font-size: 14px; font-weight: 600; color: var(--fg); }
+.desc li { position: relative; padding-left: 16px; margin-top: 6px; }
+.desc ul > li::before { content: ''; position: absolute; left: 3px; top: 10px; width: 4px; height: 4px; border-radius: 50%; background: var(--mark); }
+.desc ol { counter-reset: n; }
+.desc ol > li { padding-left: 22px; }
+.desc ol > li::before { counter-increment: n; content: counter(n) '.'; position: absolute; left: 0; color: var(--muted-fg); font-variant-numeric: tabular-nums; }
+.desc ul > li.todo::before, .desc ul > li.did::before { top: 5px; left: 0; width: 11px; height: 11px; border-radius: 3px; border: 1.5px solid var(--mark); background: none; }
+.desc ul > li.did::before { border-color: var(--good); background: var(--good); }
+.desc li.todo, .desc li.did { padding-left: 20px; }
+.desc b { color: var(--fg); font-weight: 600; }
+.desc a { color: var(--accent-strong); text-decoration: none; }
+.desc a:hover { text-decoration: underline; }
+.desc code { font-family: var(--mono); font-size: 0.9em; padding: 1px 5px; border-radius: 4px; background: var(--muted); }
+.desc pre { padding: 10px 12px; border-radius: 8px; background: var(--muted); font: 12.5px/1.6 var(--mono); overflow-x: auto; }
+.desc hr { height: 1px; border: 0; background: var(--border); margin: 18px 0; }
+.desc blockquote { padding-left: 12px; border-left: 2px solid var(--border); color: var(--muted-fg); }
+.desc table { border-collapse: collapse; font-size: 13px; }
+.desc td, .desc th { padding: 5px 10px; border: 1px solid var(--border); text-align: left; vertical-align: top; }
+.desc th { background: var(--muted); font-weight: 600; color: var(--fg); }
+.desc .none { color: var(--muted-fg); }
+.make { padding: 20px; }
+.make h2 { font-size: 18px; font-weight: 600; letter-spacing: -0.01em; }
+.make p { margin-top: 6px; color: var(--fg-2); font-size: 13.5px; line-height: 1.55; }
+.size { display: flex; height: 8px; gap: 2px; margin: 18px 0 10px; border-radius: 4px; overflow: hidden; }
+.size i { display: block; height: 100%; background: var(--fg); }
+.size i.k-test { background: var(--mark); } .size i.k-other { background: var(--hover); } .size i.k-migration { background: var(--warn-mark); }
+.size-k { display: flex; flex-wrap: wrap; gap: 4px 14px; font-size: 12px; color: var(--muted-fg); }
+.size-k span::before { content: ''; display: inline-block; width: 8px; height: 8px; border-radius: 2px; margin-right: 6px; background: var(--fg); }
+.size-k .k-test::before { background: var(--mark); } .size-k .k-other::before { background: var(--hover); } .size-k .k-migration::before { background: var(--warn-mark); }
+.make .cta { display: flex; flex-direction: column; gap: 8px; margin-top: 20px; }
+.make .cta .btn { justify-content: center; }
+.make .fine { margin-top: 14px; font-size: 12px; color: var(--muted-fg); line-height: 1.5; }
+.fine code { font-family: var(--mono); font-size: 11.5px; padding: 1px 5px; border-radius: 4px; background: var(--muted); }
+.make .why { margin-top: 12px; padding: 10px 12px; border-radius: 8px; background: var(--bad-soft); color: var(--fg); font: 12px/1.5 var(--mono); overflow-wrap: anywhere; }
+.steps { margin-top: 18px; display: grid; gap: 10px; }
+.steps li { display: flex; align-items: center; gap: 10px; font-size: 13.5px; color: var(--muted-fg); transition: color 0.2s; }
+.steps li .dot { width: 16px; height: 16px; flex: none; border-radius: 50%; border: 1.5px solid var(--border); display: grid; place-items: center; }
+.steps li.on { color: var(--fg); }
+.steps li.on .dot { border-color: var(--accent); border-top-color: transparent; animation: spin 0.7s linear infinite; }
+.steps li.done { color: var(--fg-2); }
+.steps li.done .dot { border-color: var(--good); background: var(--good); color: #fff; }
+@keyframes spin { to { transform: rotate(360deg); } }
+.note { max-width: 560px; margin: 96px auto; padding: 24px; }
+.note h2 { font-size: 18px; font-weight: 600; }
+.note p { margin-top: 6px; color: var(--fg-2); overflow-wrap: anywhere; }
+.note .cta { display: flex; gap: 8px; margin-top: 18px; }
+.wait { display: flex; align-items: center; justify-content: center; gap: 10px; padding: 120px 0; color: var(--muted-fg); }
+
+/* The walkthrough */
+.tour { display: grid; grid-template-columns: var(--rail) minmax(0, 1fr); max-width: 1360px; margin: 0 auto; }
+.rail { position: sticky; top: 52px; align-self: start; height: calc(100vh - 52px); overflow: auto; padding: 28px 12px 24px var(--edge); }
+.rail-h { padding: 0 10px 10px; font-size: 12px; color: var(--muted-fg); }
+.rail a { display: grid; grid-template-columns: 22px minmax(0, 1fr); gap: 0 6px; padding: 7px 10px; border-radius: 8px; color: var(--fg-2); text-decoration: none; font-size: 13px; line-height: 1.35; }
+.rail a:hover { background: var(--muted); }
+.rail a .n { font-family: var(--mono); font-size: 11.5px; color: var(--muted-fg); padding-top: 1px; }
+.rail a.on { background: var(--card); color: var(--fg); font-weight: 500; box-shadow: 0 0 0 1px var(--border), var(--shadow); }
+.rail a .u { grid-column: 2; font-size: 11.5px; font-weight: 400; color: var(--warn); }
+.rail a .u.q { color: var(--accent-strong); }
+.rail-sep { height: 1px; margin: 12px 10px; background: var(--border); }
+.rail-keys { display: flex; flex-wrap: wrap; gap: 6px 12px; padding: 0 10px; font-size: 12px; color: var(--muted-fg); }
+.col { min-width: 0; padding: 0 var(--edge) 160px 28px; }
+.lede { padding: 44px 0 8px; max-width: 760px; }
+.lede .by { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; font-size: 13px; color: var(--muted-fg); }
+.lede h1 { margin-top: 14px; font-size: 34px; line-height: 1.15; font-weight: 600; letter-spacing: -0.025em; text-wrap: balance; }
+.lede p { margin-top: 14px; font-size: 17px; line-height: 1.55; color: var(--fg-2); text-wrap: pretty; }
+.lede p.made { display: flex; align-items: baseline; gap: 6px; margin-top: 16px; font-size: 12.5px; color: var(--muted-fg); }
+.lede .made .ic { position: relative; top: 2px; }
+.moved.calm { background: var(--muted); border-color: var(--border); }
+.moved > span:first-child { flex: 1 1 320px; min-width: 0; line-height: 1.45; }
+/* Where a walkthrough is shared, or the button that shares it, with a line on what that does. */
+.shareline { display: flex; align-items: center; flex-wrap: wrap; gap: 8px 12px; margin-top: 12px; font-size: 12.5px; color: var(--muted-fg); }
+.shareline a { display: inline-flex; align-items: center; gap: 5px; color: var(--fg); font-weight: 500; text-decoration: none; }
+.shareline a:hover { text-decoration: underline; }
+.shareline .err { color: var(--warn); }
+.make .shareline { margin-top: 14px; }
+.moved { display: flex; align-items: center; flex-wrap: wrap; gap: 8px 12px; margin-top: 14px; padding: 10px 12px; border-radius: 10px; background: var(--warn-soft); border: 1px solid color-mix(in srgb, var(--warn-mark) 30%, var(--card)); font-size: 13px; }
+.miss { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 8px; margin-top: 14px; padding: 10px 12px; border-radius: 10px; background: var(--warn-soft); border: 1px solid color-mix(in srgb, var(--warn-mark) 30%, var(--card)); font-size: 12.5px; }
+.miss b { font-weight: 600; color: var(--warn); margin-right: 4px; }
+.miss span { padding: 1px 7px; border-radius: 6px; background: var(--card); border: 1px solid var(--border); font: 12px var(--mono); overflow-wrap: anywhere; }
+.scene { padding: 56px 0 0; max-width: 1000px; }
+.eyebrow { display: flex; align-items: center; gap: 8px; font-size: 12.5px; color: var(--muted-fg); }
+.eyebrow .n { display: inline-grid; place-items: center; min-width: 22px; height: 22px; padding: 0 6px; border-radius: 11px; background: var(--fg); color: var(--card); font: 600 11.5px/1 var(--mono); }
+.scene h2 { margin-top: 12px; font-size: 26px; line-height: 1.2; font-weight: 600; letter-spacing: -0.02em; max-width: 760px; text-wrap: balance; }
+.scene .say { margin-top: 8px; font-size: 16px; line-height: 1.55; color: var(--fg-2); max-width: 720px; text-wrap: pretty; }
+.stage { position: relative; margin-top: 22px; border-radius: 16px; background: var(--stage); border: 1px solid var(--border); --pad: 36px; padding: var(--pad) var(--pad) 10px; overflow: hidden; }
+.stage.bare { padding-bottom: var(--pad); }
+.stage .cap { margin: 18px calc(14px - var(--pad)) 0; font-size: 11.5px; color: var(--muted-fg); }
+.notes { display: grid; grid-template-columns: repeat(auto-fit, minmax(260px, 1fr)); gap: 10px 28px; margin-top: 16px; }
+.notes li { display: grid; grid-template-columns: 20px minmax(0, 1fr); gap: 8px; font-size: 13.5px; line-height: 1.5; color: var(--fg-2); }
+.notes li b { color: var(--fg); font-weight: 600; }
+.pinno { display: inline-grid; place-items: center; width: 20px; height: 20px; border-radius: 50%; background: var(--accent); color: #fff; font: 600 11px/1 var(--font); flex: none; }
+.foot { display: flex; align-items: center; flex-wrap: wrap; gap: 10px 14px; margin-top: 18px; padding-top: 14px; border-top: 1px solid var(--border); font-size: 12.5px; color: var(--muted-fg); }
+/* A question the reviewer has to settle: all of them before the scenes, and each again in its scene. */
+.askq { display: flex; align-items: baseline; gap: 12px; margin-top: 18px; padding: 12px 14px; border-radius: 10px; background: var(--accent-soft); border: 1px solid color-mix(in srgb, var(--accent) 28%, var(--card)); font-size: 14px; line-height: 1.5; }
+.askq b { flex: none; font-size: 12.5px; font-weight: 600; color: var(--accent-strong); }
+.asks { margin-top: 26px; max-width: 760px; overflow: hidden; }
+.asks a { display: grid; grid-template-columns: 22px minmax(0, 1fr) auto; gap: 10px; align-items: baseline; padding: 11px 16px; border-top: 1px solid var(--border); color: var(--fg); text-decoration: none; font-size: 14px; line-height: 1.45; }
+.asks a:first-of-type { border-top: 0; }
+.asks .card-h .sub { margin-left: auto; font-weight: 400; color: var(--muted-fg); }
+.asks .more { display: flex; align-items: center; width: 100%; padding: 10px 16px 10px 48px; border: 0; border-top: 1px solid var(--border); background: none; color: var(--fg-2); font-size: 13px; font-weight: 500; text-align: left; cursor: pointer; }
+.asks .more:hover { background: var(--muted); color: var(--fg); }
+.asks a:hover { background: var(--muted); }
+.asks a .n { font: 11.5px var(--mono); color: var(--muted-fg); }
+.asks a .to { font-size: 12.5px; color: var(--muted-fg); white-space: nowrap; }
+@media (max-width: 720px) { .asks a { grid-template-columns: 22px minmax(0, 1fr); } .asks a .to { display: none; } }
+.end { margin-top: 64px; padding: 28px; max-width: 1000px; display: flex; align-items: center; flex-wrap: wrap; gap: 16px; }
+.end h3 { font-size: 17px; font-weight: 600; }
+.end p { margin-top: 4px; color: var(--fg-2); font-size: 13.5px; }
+
+/* What the walkthrough left out */
+.ledger { display: grid; gap: 18px; }
+.lrow { display: grid; grid-template-columns: 230px minmax(0, 1fr) 150px; gap: 16px; align-items: center; }
+.lrow .l b { display: block; font-size: 14.5px; font-weight: 600; }
+.lrow .l span { font-size: 12.5px; color: var(--muted-fg); }
+.lrow .bar { height: 14px; border-radius: 4px; background: color-mix(in srgb, var(--fg) 7%, transparent); overflow: hidden; }
+.lrow .bar i { display: block; height: 100%; border-radius: 4px; background: var(--fg); }
+.lrow.sum .bar i { background: var(--mark); } .lrow.out .bar i { background: var(--warn-mark); }
+.lrow .v { text-align: right; font-variant-numeric: tabular-nums; font-size: 14px; }
+.lrow .v small { display: block; font-size: 12px; color: var(--muted-fg); }
+.lcols { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 20px; margin-top: 26px; }
+.lbox { border: 1px solid var(--border); border-radius: 12px; background: var(--card); padding: 14px 16px; }
+.lbox h4 { margin: 0 0 8px; font-size: 13px; font-weight: 600; }
+.lbox li { display: flex; gap: 10px; padding: 4px 0; font-size: 12.5px; color: var(--fg-2); }
+.lbox li .c { margin-left: auto; color: var(--muted-fg); font-variant-numeric: tabular-nums; white-space: nowrap; }
+.lbox li .p { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+/* A long path is cut at its start, where one file reads like the next. */
+.lbox li .p.path { direction: rtl; text-align: left; }
+.lbox .q { color: var(--muted-fg); }
+
+/* The code a scene was drawn from */
+.scrim { position: fixed; inset: 0; z-index: 90; background: rgb(0 0 0 / 0.28); }
+.drawer { position: fixed; z-index: 91; top: 0; right: 0; bottom: 0; width: min(760px, 92vw); display: flex; flex-direction: column; background: var(--card); border-left: 1px solid var(--border); box-shadow: var(--pop); animation: slide 0.18s ease-out; }
+@keyframes slide { from { transform: translateX(24px); opacity: 0; } }
+.dr-h { display: flex; align-items: center; gap: 10px; padding: 14px 16px; border-bottom: 1px solid var(--border); }
+.dr-h b { font-size: 14px; font-weight: 600; }
+.dr-b { flex: 1; overflow: auto; }
+.dfile { border-bottom: 1px solid var(--border); }
+.dfile > button { display: flex; align-items: center; gap: 8px; width: 100%; padding: 9px 16px; border: 0; background: none; text-align: left; cursor: pointer; font-size: 12.5px; }
+.dfile > button:hover { background: var(--muted); }
+.dfile .p { font-family: var(--mono); overflow: hidden; white-space: nowrap; text-overflow: ellipsis; direction: rtl; text-align: left; }
+.dfile .st { margin-left: auto; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.dcode { font: 12px/1.6 var(--mono); overflow-x: auto; padding-bottom: 8px; }
+.dcode .hh { padding: 4px 16px; color: var(--muted-fg); background: var(--muted); }
+.dcode div { white-space: pre; padding: 0 16px; min-width: max-content; }
+.dcode .a { background: var(--good-soft); } .dcode .d { background: var(--bad-soft); }
+.dcode .look { box-shadow: inset 3px 0 0 var(--accent); background: color-mix(in srgb, var(--accent) 15%, var(--card)); }
+.dcode .no { display: inline-block; min-width: 34px; margin-right: 10px; text-align: right; color: var(--muted-fg); opacity: 0.7; user-select: none; }
+.dcode .more { padding: 8px 16px; color: var(--muted-fg); }
+
+/* Picture pieces: what a walkthrough's scenes are drawn with. Colours come from the tokens above. */
+.pin { position: absolute; z-index: 5; display: grid; place-items: center; width: 22px; height: 22px; border-radius: 50%; background: var(--accent); color: #fff; font: 600 11.5px/1 var(--font); box-shadow: 0 0 0 4px color-mix(in srgb, var(--accent) 22%, transparent); }
+.spin { width: 13px; height: 13px; flex: none; border-radius: 50%; border: 1.5px solid var(--border); border-top-color: var(--fg-2); animation: spin 0.8s linear infinite; }
+.duo { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 20px; align-items: start; }
+.lbl { display: flex; align-items: center; gap: 8px; margin-bottom: 8px; font-size: 12px; font-weight: 600; color: var(--muted-fg); }
+.lbl .tag { padding: 1px 7px; border-radius: 9px; font-weight: 500; background: var(--hover); color: var(--fg-2); }
+.lbl .tag.new { background: var(--good-soft); color: var(--good); } .lbl .tag.old { background: var(--bad-soft); color: var(--bad); }
+.cb { border: 1px solid var(--border); border-radius: 10px; background: var(--card); overflow: hidden; }
+.cb-h { display: flex; align-items: center; gap: 8px; padding: 7px 12px; border-bottom: 1px solid var(--border); font: 12px/1.4 var(--mono); color: var(--muted-fg); }
+.cb pre { margin: 0; padding: 12px 14px; font: 12.5px/1.7 var(--mono); white-space: pre-wrap; overflow-wrap: anywhere; color: var(--fg-2); }
+.cb pre .k { color: var(--accent-strong); } .cb pre .s { color: var(--good); } .cb pre .c { color: var(--muted-fg); } .cb pre .x { color: var(--bad); }
+.cb pre .rm { display: block; margin: 0 -14px; padding: 0 14px; background: var(--bad-soft); } .cb pre .ad { display: block; margin: 0 -14px; padding: 0 14px; background: var(--good-soft); }
+/* Lines of the diff, numbered as in the file. The ones to read first are marked, and the file opens at them. */
+.cb pre.ln { padding: 8px 0; }
+.ln .l { display: grid; grid-template-columns: 46px 16px minmax(0, 1fr); padding-right: 14px; border-left: 3px solid transparent; }
+.ln .l .no { padding-right: 12px; text-align: right; color: var(--muted-fg); opacity: 0.7; user-select: none; }
+.ln .l.a { background: var(--good-soft); } .ln .l.a .sg { color: var(--good); }
+.ln .l.d { background: var(--bad-soft); } .ln .l.d .sg { color: var(--bad); }
+.ln .l.look { border-left-color: var(--accent); color: var(--fg); background: color-mix(in srgb, var(--accent) 15%, var(--card)); }
+.ln .l.look .t { font-weight: 500; } .ln .l.look .no { color: var(--accent-strong); opacity: 1; }
+.ln .l.cut { color: var(--muted-fg); }
+button.cb-h { width: 100%; border: 0; border-bottom: 1px solid var(--border); background: none; text-align: left; cursor: pointer; }
+button.cb-h:hover { background: var(--muted); color: var(--fg); }
+button.cb-h .p { min-width: 0; overflow-wrap: anywhere; }
+button.cb-h .open { display: inline-flex; align-items: center; gap: 5px; margin-left: auto; flex: none; font: 500 12px var(--font); }
+.facts { display: grid; grid-template-columns: repeat(auto-fit, minmax(130px, 1fr)); gap: 12px; }
+.fact { padding: 12px 14px; border-radius: 10px; background: var(--card); border: 1px solid var(--border); }
+.fact span { display: block; font-size: 12px; color: var(--muted-fg); }
+.fact b { display: block; margin-top: 2px; font-size: 22px; font-weight: 600; letter-spacing: -0.02em; font-variant-numeric: tabular-nums; }
+.dg { position: relative; display: grid; gap: 44px 28px; justify-content: center; }
+.dg svg.wires { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; overflow: visible; }
+.dg svg.wires path { fill: none; stroke: var(--mark); stroke-width: 1.5; }
+.row { display: flex; justify-content: center; align-items: stretch; gap: 28px; position: relative; z-index: 1; }
+.node { position: relative; z-index: 1; min-width: 150px; max-width: 240px; padding: 10px 14px; border-radius: 10px; border: 1px solid var(--border); background: var(--card); text-align: left; }
+.node b { display: block; font-size: 13.5px; font-weight: 600; }
+.node span { display: block; margin-top: 1px; font-size: 12px; color: var(--muted-fg); line-height: 1.4; }
+.node .mono { font-size: 12px; }
+.node.new { border-color: color-mix(in srgb, var(--good) 45%, var(--card)); background: var(--good-soft); }
+.node.chg { border-color: color-mix(in srgb, var(--accent) 45%, var(--card)); background: var(--accent-soft); }
+.node.gone { border-style: dashed; background: transparent; color: var(--muted-fg); }
+.node.gone b { text-decoration: line-through; text-decoration-color: var(--bad); }
+.node.warn { border-color: color-mix(in srgb, var(--warn-mark) 45%, var(--card)); background: var(--warn-soft); }
+.key { display: flex; justify-content: center; flex-wrap: wrap; gap: 6px 18px; margin-top: 26px; font-size: 12px; color: var(--muted-fg); }
+.key span { display: inline-flex; align-items: center; gap: 6px; }
+.key i { width: 12px; height: 12px; border-radius: 3px; border: 1px solid var(--border); background: var(--card); }
+.key i.new { border-color: color-mix(in srgb, var(--good) 45%, var(--card)); background: var(--good-soft); }
+.key i.chg { border-color: color-mix(in srgb, var(--accent) 45%, var(--card)); background: var(--accent-soft); }
+.key i.gone { border-style: dashed; }
+.tl { position: relative; height: 150px; margin: 0 24px; }
+.tl .axis { position: absolute; left: 0; right: 0; top: 74px; height: 2px; border-radius: 1px; background: var(--border); }
+.tl .gap { position: absolute; top: 60px; height: 30px; border-radius: 6px; background: repeating-linear-gradient(135deg, transparent 0 5px, color-mix(in srgb, var(--fg) 7%, transparent) 5px 10px); border: 1px dashed var(--border); }
+.tl .tick { position: absolute; top: 68px; width: 14px; height: 14px; margin-left: -7px; border-radius: 50%; background: var(--card); border: 2px solid var(--mark); }
+.tl .tick.hit { border-color: var(--accent); background: var(--accent); }
+.tl .tick.stop { border-color: var(--warn-mark); background: var(--warn-mark); }
+.tl .t { position: absolute; top: 96px; transform: translateX(-50%); font-size: 12px; color: var(--muted-fg); white-space: nowrap; }
+.tl .up { position: absolute; bottom: 92px; transform: translateX(-50%); font-size: 12.5px; white-space: nowrap; text-align: center; }
+.tl .up b { font-weight: 600; }
+@media (max-width: 1100px) { .duo { grid-template-columns: minmax(0, 1fr); } .row { gap: 16px; flex-wrap: wrap; } }
+.s-stack { display: grid; gap: 26px; }
+.swap { display: grid; grid-template-columns: minmax(0, 1fr) 20px minmax(0, 1fr); gap: 10px 14px; align-items: center; max-width: 640px; margin: 0 auto; padding: 18px 22px; border-radius: 12px; border: 1px solid var(--border); background: var(--card); font-size: 14px; }
+.swap .o { color: var(--muted-fg); text-decoration: line-through; text-decoration-color: color-mix(in srgb, var(--bad) 60%, transparent); }
+.swap .a { color: var(--muted-fg); }
+.swap .n { font-weight: 500; }
+.swap .h { font-size: 12px; font-weight: 600; color: var(--muted-fg); text-decoration: none; }
+.vs { display: grid; gap: 12px; max-width: 860px; margin: 0 auto; }
+.vs-r { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); border: 1px solid var(--border); border-radius: 12px; background: var(--card); overflow: hidden; }
+.vs-r > div { padding: 14px 18px; }
+.vs-r > div + div { border-left: 1px solid var(--border); background: var(--warn-soft); }
+.vs-r small { display: block; margin-bottom: 4px; font-size: 12px; font-weight: 600; color: var(--muted-fg); }
+.vs-r q { font-size: 14.5px; line-height: 1.5; quotes: '\201C' '\201D'; }
+.vs-r p { font-size: 14.5px; line-height: 1.5; }
+.vs-r .mono { font-size: 12.5px; }
+.tb { max-width: 880px; margin: 0 auto; border: 1px solid var(--border); border-radius: 12px; background: var(--card); overflow: hidden; font-size: 13.5px; }
+.tb-r { display: grid; gap: 14px; align-items: center; padding: 10px 16px; border-top: 1px solid var(--border); }
+.tb-r:first-child { border-top: 0; background: var(--muted); font-size: 12px; font-weight: 600; color: var(--muted-fg); padding-top: 8px; padding-bottom: 8px; }
+.tb-r.hot { background: var(--bad-soft); }
+.tb-r .w { color: var(--muted-fg); }
+.tb-r b { font-weight: 600; }
+.code-n { display: inline-block; min-width: 38px; padding: 1px 7px; border-radius: 6px; background: var(--muted); font: 600 12.5px var(--mono); text-align: center; }
+.code-n.s4 { background: var(--warn-soft); color: var(--warn); } .code-n.s5 { background: var(--bad-soft); color: var(--bad); } .code-n.s2 { background: var(--good-soft); color: var(--good); }
+.hops { position: relative; display: grid; gap: 14px; }
+.hops::before { content: ''; position: absolute; left: 12px; top: 14px; bottom: 14px; width: 2px; background: var(--border); }
+.hop { position: relative; display: grid; grid-template-columns: 26px minmax(0, 1fr); gap: 12px; }
+.hop .hn { z-index: 1; display: grid; place-items: center; width: 26px; height: 26px; border-radius: 50%; background: var(--card); border: 2px solid var(--mark); font: 600 11.5px var(--mono); transition: border-color 0.2s, background 0.2s, color 0.2s; }
+.hop.lit .hn { border-color: var(--accent); background: var(--accent); color: #fff; }
+.hop .hb { padding: 9px 13px; border-radius: 10px; border: 1px solid var(--border); background: var(--card); opacity: 0.45; transition: opacity 0.25s; }
+.hop.lit .hb { opacity: 1; }
+.hop .hb b { display: block; font-size: 13.5px; font-weight: 600; }
+.hop .hb > span { display: block; font-size: 12.5px; color: var(--fg-2); line-height: 1.45; }
+.hop .hb .mono { font-size: 11.5px; color: var(--muted-fg); }
+.pinwrap { position: relative; }
+.k-w { max-width: 880px; margin-left: auto; margin-right: auto; }
+.hops.k-w { max-width: 640px; }
+.vs-r > div > .mono { display: block; margin-top: 4px; overflow-wrap: anywhere; }
+.node b, .node span { overflow-wrap: anywhere; }
+.node span .mono, .node b .mono { display: inline; margin-top: 0; }
+.key i.warn { border-color: color-mix(in srgb, var(--warn-mark) 45%, var(--card)); background: var(--warn-soft); }
+
+.duo > div { min-width: 0; }
+/* What an interface says and when. The file goes under the words where there is no room beside them. */
+.wd { container-type: inline-size; width: 100%; max-width: 880px; margin: 0 auto; border: 1px solid var(--border); border-radius: 12px; background: var(--card); overflow: hidden; font-size: 13.5px; }
+.wd-r { display: grid; grid-template-columns: minmax(0, 3fr) minmax(0, 5.4fr) minmax(0, 3fr); gap: 14px; align-items: baseline; padding: 12px 16px; border-top: 1px solid var(--border); }
+.wd-r.wd-h { border-top: 0; background: var(--muted); font-size: 12px; font-weight: 600; color: var(--muted-fg); padding-top: 8px; padding-bottom: 8px; }
+.wd-w { display: flex; align-items: baseline; gap: 8px; color: var(--fg-2); }
+.wd ul { display: grid; gap: 5px; }
+.wd li { display: flex; align-items: baseline; gap: 8px; }
+.wd-t { min-width: 0; overflow-wrap: anywhere; }
+.wd-t.hd { font-weight: 600; }
+.wd-as { flex: none; font-size: 12px; color: var(--muted-fg); }
+.wd-f { color: var(--muted-fg); font-size: 12px; overflow-wrap: anywhere; }
+.fill { color: var(--muted-fg); font-weight: 400; border-bottom: 1px dashed var(--mark); }
+@container (max-width: 720px) { .wd-r { grid-template-columns: minmax(0, 1fr) minmax(0, 2fr); gap: 6px 14px; } .wd-h div:last-child { display: none; } .wd-f { grid-column: 2; } }
+@container (max-width: 480px) { .wd-r { grid-template-columns: minmax(0, 1fr); gap: 6px; } .wd-h { display: none; } .wd-h + .wd-r { border-top: 0; } .wd-w { font-weight: 600; color: var(--fg); } .wd-f { grid-column: 1; } }
+/* The author's own screenshots. */
+.shot { display: block; width: fit-content; max-width: min(100%, 880px); margin: 0 auto; border: 1px solid var(--border); border-radius: 12px; overflow: hidden; background: var(--muted); }
+.shot img { display: block; max-width: 100%; height: auto; }
+.desc .shot { margin: 0; border-radius: 8px; }
+.shot-gone { color: var(--muted-fg); font-size: 13px; text-align: center; }
+.desc .shot-gone { text-align: left; }
+.lshots { margin-top: 20px; }
+.lshots > div { display: grid; grid-template-columns: repeat(auto-fill, minmax(220px, 1fr)); gap: 12px; margin-top: 4px; }
+.lshots .shot { border-radius: 8px; }
+
+@media (max-width: 1100px) {
+  :root { --rail: 220px; }
+  .pr-grid { grid-template-columns: minmax(0, 1fr); }
+  .stage { --pad: 20px; }
+  .lrow { grid-template-columns: 170px minmax(0, 1fr) 110px; }
+}
+@media (max-width: 820px) { .tour { grid-template-columns: minmax(0, 1fr); } .rail { display: none; } .col { padding-left: var(--edge); } .lcols { grid-template-columns: 1fr; } .crumbs a, .crumbs .sep { display: none; } }
+@media (prefers-reduced-motion: reduce) { html { scroll-behavior: auto; } * { animation-duration: 0.01ms !important; transition-duration: 0.01ms !important; } }
+</style>
+</head>
+<body>
+<header class="head" id="head"></header>
+<main id="main"></main>
+<div id="over"></div>
+
+<script>
+(function () {
+'use strict';
+const $ = (s, r) => (r || document).querySelector(s);
+const esc = (s) => String(s == null ? '' : s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+const num = (n) => Number(n || 0).toLocaleString('en-US');
+const plural = (n, word) => num(n) + ' ' + word + (n === 1 ? '' : 's');
+
+// The address is /owner/name/pull/123/, and everything this page asks for is beside it.
+const PARTS = location.pathname.split('/').filter(Boolean);
+const REPO = PARTS[0] + '/' + PARTS[1];
+const NUMBER = PARTS[3];
+const HOME = '/' + REPO + '/';
+
+const P = {
+  code: '<path d="m16 18 6-6-6-6M8 6l-6 6 6 6"/>', x: '<path d="M18 6 6 18M6 6l12 12"/>',
+  spark: '<path d="M12 3l1.9 5.6L19.5 10.5l-5.6 1.9L12 18l-1.9-5.6L4.5 10.5l5.6-1.9z"/>', check: '<path d="M20 6 9 17l-5-5"/>',
+  back: '<path d="m15 18-6-6 6-6"/>', redo: '<path d="M3 12a9 9 0 1 0 3-6.7L3 8"/><path d="M3 3v5h5"/>', right: '<path d="M5 12h14M13 6l6 6-6 6"/>',
+  out: '<path d="M14 5h5v5M19 5l-8 8M11 7H6a1 1 0 0 0-1 1v10a1 1 0 0 0 1 1h10a1 1 0 0 0 1-1v-5"/>',
+  alert: '<circle cx="12" cy="12" r="9"/><path d="M12 8v5M12 16.5v.01"/>', info: '<circle cx="12" cy="12" r="9"/><path d="M12 11v5M12 7.5v.01"/>'
+};
+const ic = (n, s, w) => '<svg class="ic" width="' + (s || 14) + '" height="' + (s || 14) + '" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="' + (w || 2) + '" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">' + P[n] + '</svg>';
+
+// ---- The picture kit. The agent writes a walkthrough as data; everything it supplies is escaped here and drawn
+// from these pieces, so it can only ever show what the kit can draw. ----
+const FX = {};
+// Wires: a box with data-to="id id2" gets a line to those boxes, routed as an elbow.
+FX.wires = function (root) {
+  root.querySelectorAll('.dg').forEach((dg) => {
+    const draw = () => {
+      let svg = dg.querySelector('svg.wires');
+      if (!svg) { svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg'); svg.setAttribute('class', 'wires'); dg.prepend(svg); }
+      const o = dg.getBoundingClientRect();
+      if (!o.width) return;
+      let d = '<defs><marker id="ah" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto"><path d="M2 1 8 5 2 9" fill="none" stroke="context-stroke" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/></marker></defs>';
+      dg.querySelectorAll('[data-to]').forEach((a) => {
+        const ar = a.getBoundingClientRect();
+        a.dataset.to.split(/\s+/).forEach((id) => {
+          const b = [...dg.querySelectorAll('[data-id]')].find((node) => node.dataset.id === id); if (!b) return;
+          const br = b.getBoundingClientRect();
+          let p;
+          if (Math.abs(ar.top - br.top) < 8) {
+            const ltr = br.left >= ar.right;
+            const x1 = (ltr ? ar.right : ar.left) - o.left, x2 = (ltr ? br.left - 5 : br.right + 5) - o.left;
+            const y1 = ar.top + ar.height / 2 - o.top, y2 = br.top + br.height / 2 - o.top;
+            const mx = (x1 + x2) / 2;
+            p = y1 === y2 ? 'M' + x1 + ' ' + y1 + 'L' + x2 + ' ' + y2 : 'M' + x1 + ' ' + y1 + 'L' + mx + ' ' + y1 + 'L' + mx + ' ' + y2 + 'L' + x2 + ' ' + y2;
+          } else {
+            const down = br.top >= ar.bottom;
+            const x1 = ar.left + ar.width / 2 - o.left, x2 = br.left + br.width / 2 - o.left;
+            const y1 = (down ? ar.bottom : ar.top) - o.top, y2 = (down ? br.top - 5 : br.bottom + 5) - o.top;
+            const my = (y1 + y2) / 2;
+            p = Math.abs(x1 - x2) < 2 ? 'M' + x1 + ' ' + y1 + 'L' + x2 + ' ' + y2 : 'M' + x1 + ' ' + y1 + 'L' + x1 + ' ' + my + 'L' + x2 + ' ' + my + 'L' + x2 + ' ' + y2;
+          }
+          d += '<path d="' + p + '" marker-end="url(#ah)"/>';
+        });
+      });
+      svg.innerHTML = d;
+    };
+    draw();
+    if (dg._ro) dg._ro.disconnect();
+    dg._ro = new ResizeObserver(draw); dg._ro.observe(dg);
+  });
+};
+FX.pin = (n, style) => '<span class="pin" style="' + style + '">' + esc(n) + '</span>';
+
+// Braces mark text that is not quoted from the code (a made-up name, a value filled in at run time). They are not shown.
+const plain = (s) => esc(s).replace(/\{([^{}]*)\}/g, '$1');
+// Text in backticks is code: its braces and asterisks are part of it and stay. Bold may have code inside it.
+const rich = (s) => String(s == null ? '' : s).split(/(`[^`]+`)/).map((t) => /^`[^`]+`$/.test(t) ? '<span class="mono">' + esc(t.slice(1, -1)).replace(/\*/g, '&#42;') + '</span>' : plain(t)).join('').replace(/\*\*(.+?)\*\*/g, '<b>$1</b>');
+const pinned = (p, html) => p && p.pin ? '<div class="pinwrap">' + FX.pin(p.pin, 'left:-10px;top:-10px') + html + '</div>' : html;
+const list = (v) => Array.isArray(v) ? v : [];
+const pct = (v) => Math.max(0, Math.min(100, +v || 0));
+
+// What an interface says. A part that is not quoted names what the code fills in there, and is set apart; one of a
+// letter or two is only the end of a word, such as a plural.
+const said = (t) => esc(t).replace(/\{([^{}]*)\}/g, (m, what) => what.trim().length > 2 ? '<span class="fill">' + what + '</span>' : what);
+// The author's own screenshots, by id. One is fetched through gh hud, since GitHub signs its address for a few minutes only.
+const shots = () => list(S.pull && S.pull.images);
+const shotImg = (m) => '<a class="shot" href="image/' + esc(m.id) + '" target="_blank" rel="noopener"><img src="image/' + esc(m.id) + '" alt="' + esc(m.alt || 'Screenshot from the description') + '"' + (m.width && m.height ? ' width="' + (+m.width) + '" height="' + (+m.height) + '"' : '') + ' data-shot></a>';
+const has = (p, t) => !p ? false : Array.isArray(p) ? p.some((x) => has(x, t)) : p.type === t || has((p.before || {}).picture, t) || has((p.after || {}).picture, t);
+const PIC = {
+  wording: (p) => '<div class="wd"><div class="wd-r wd-h"><div>When</div><div>What it says</div><div>File</div></div>' + list(p.rows).map((r) => '<div class="wd-r"><div class="wd-w">' + (r.pin ? '<span class="pinno">' + esc(r.pin) + '</span>' : '') + '<span>' + rich(r.when) + '</span></div><ul>' +
+    list(r.says).map((x) => { if (typeof x === 'string') x = { text: x }; return '<li><span class="wd-t' + (x.as === 'heading' ? ' hd' : '') + '">' + said(x.text) + '</span>' + (x.as && x.as !== 'text' && x.as !== 'heading' ? '<span class="wd-as">' + esc(x.as) + '</span>' : '') + '</li>'; }).join('') + '</ul><div class="wd-f mono" title="' + esc(r.file) + '">' + esc(String(r.file || '').split('/').pop()) + '</div></div>').join('') + '</div>',
+  screenshot: (p) => { const m = shots().find((x) => x.id === p.image); return m ? shotImg(m) : '<p class="shot-gone">This screenshot is no longer in the description.</p>'; },
+  beforeAfter: (p) => '<div class="duo">' + [['before', 'old', 'Before'], ['after', 'new', 'Now']].map((k) => { const side = p[k[0]] || {}; return '<div><div class="lbl"><span class="tag ' + k[1] + '">' + k[2] + '</span>' + plain(side.label || '') + '</div>' + pics(side.picture) + '</div>'; }).join('') + '</div>',
+  code: (p, where) => { const f = fileOf(p.file), at = f ? locate(f, p) : [], look = new Set(list(p.look));
+    const head = '<span class="p">' + esc(f ? f.path : p.file || '') + '</span>';
+    return pinned(p, '<div class="cb k-w">' + (f && where != null ? '<button class="cb-h" data-code="' + where + '" data-path="' + esc(f.path) + '" title="Open the file at these lines">' + head + '<span class="open">' + ic('code', 13) + 'In the file</span></button>' : '<div class="cb-h">' + head + '</div>') +
+      '<pre class="ln">' + list(p.lines).map((l, i) => { l = String(l); const sg = l[0], t = l.slice(1), cut = /^\s*(…|\.\.\.)\s*$/.test(t);
+        return '<span class="l' + (cut ? ' cut' : sg === '+' ? ' a' : sg === '-' ? ' d' : '') + (look.has(i + 1) ? ' look' : '') + '"><span class="no">' + (at[i] ? at[i].no : '') + '</span><span class="sg">' + (cut || sg === ' ' ? ' ' : sg === '-' ? '−' : '+') + '</span><span class="t">' + (esc(t) || ' ') + '</span></span>'; }).join('') + '</pre></div>'); },
+  block: (p) => pinned(p, '<div class="cb k-w">' + (p.label ? '<div class="cb-h">' + plain(p.label) + '</div>' : '') + '<pre>' + esc(p.text || '') + '</pre></div>'),
+  table: (p) => { const n = list(p.columns).length || 1, cols = 'repeat(' + n + ',minmax(0,1fr))', hot = new Set(list(p.highlightRows));
+    const cell = (c) => /^\d{3}$/.test(String(c).trim()) ? '<span class="code-n s' + String(c).trim()[0] + '">' + esc(String(c).trim()) + '</span>' : rich(c);
+    return pinned(p, '<div class="tb"><div class="tb-r" style="grid-template-columns:' + cols + '">' + list(p.columns).map((c) => '<div>' + plain(c) + '</div>').join('') + '</div>' + list(p.rows).map((r, i) => '<div class="tb-r' + (hot.has(i) ? ' hot' : '') + '" style="grid-template-columns:' + cols + '">' + list(r).map((c) => '<div>' + cell(c) + '</div>').join('') + '</div>').join('') + '</div>'); },
+  flow: (p) => { const ST = { new: 'new', changed: 'chg', removed: 'gone', warn: 'warn' }, LAB = { new: 'New in this pull request', changed: 'Changed', removed: 'Removed', warn: 'Look closely' }, used = [];
+    const rows = list(p.rows).map((r) => '<div class="row">' + list(r).map((n) => { if (ST[n.state] && !used.includes(n.state)) used.push(n.state); return '<div class="node ' + (ST[n.state] || '') + '" data-id="' + esc(n.id) + '"' + (list(n.to).length ? ' data-to="' + esc(n.to.join(' ')) + '"' : '') + '><b>' + rich(n.title) + '</b>' + (n.text ? '<span>' + rich(n.text) + '</span>' : '') + '</div>'; }).join('') + '</div>').join('');
+    return '<div class="dg">' + rows + '</div>' + (used.length ? '<div class="key">' + used.map((u) => '<span><i class="' + ST[u] + '"></i>' + LAB[u] + '</span>').join('') + '</div>' : ''); },
+  timeline: (p) => '<div class="tl"><div class="axis"></div>' + list(p.gaps).map((g) => '<div class="gap" style="left:' + pct(g.from) + '%;width:' + (pct(g.to) - pct(g.from)) + '%"></div><span class="t" style="left:' + ((pct(g.from) + pct(g.to)) / 2) + '%">' + plain(g.label || '') + '</span>').join('') +
+    list(p.points).map((q) => { const at = 4 + pct(q.at) * 0.92; return '<span class="tick ' + (q.look === 'stop' ? 'stop' : q.look === 'plain' ? '' : 'hit') + '" style="left:' + at + '%"></span>' + (q.below ? '<span class="t" style="left:' + at + '%">' + plain(q.below) + '</span>' : '') + (q.above ? '<span class="up" style="left:' + at + '%">' + rich(q.above) + '</span>' : ''); }).join('') + '</div>',
+  facts: (p) => '<div class="facts k-w">' + list(p.items).map((f) => '<div class="fact"><span>' + plain(f.label) + '</span><b>' + plain(f.value) + '</b></div>').join('') + '</div>',
+  claims: (p) => '<div class="vs">' + list(p.rows).map((r) => '<div class="vs-r"><div><small>The description says</small><q>' + plain(r.says) + '</q></div><div><small>The code does</small><p>' + rich(r.does) + '</p>' + (r.file ? '<span class="mono muted">' + plain(r.file) + '</span>' : '') + '</div></div>').join('') + '</div>',
+  renames: (p) => '<div class="swap"><span class="h">Before</span><span></span><span class="h">Now</span>' + list(p.pairs).map((x) => '<span class="o">' + plain(x[0]) + '</span><span class="a">' + ic('right') + '</span><span class="n">' + plain(x[1]) + '</span>').join('') + '</div>',
+  steps: (p) => '<div class="hops k-w">' + list(p.steps).map((s, i) => '<div class="hop lit"><span class="hn">' + (i + 1) + '</span><div class="hb"><b>' + rich(s.title) + '</b>' + (s.text ? '<span>' + rich(s.text) + '</span>' : '') + (s.where ? '<span class="mono">' + plain(s.where) + '</span>' : '') + '</div></div>').join('') + '</div>'
+};
+function pics(p, where) {
+  if (!p) return '';
+  if (Array.isArray(p)) return '<div class="s-stack">' + p.map((x) => pics(x, where)).join('') + '</div>';
+  return (PIC[p.type] || (() => '<p class="shot-gone">gh hud no longer draws this kind of picture. Make the walkthrough again to replace it.</p>'))(p, where);
+}
+
+// The file a code picture names, and where each of its lines is in that file's diff: the hunk, the line in it, and the
+// number it has in the file (in the old file for a removed line). A line such as "}" is in many places, so every place
+// the first line could be is tried and the one that finds the most lines in the fewest is kept.
+const fileOf = (name) => name && S.pull ? S.pull.files.find((f) => f.path === name) || S.pull.files.find((f) => f.path.endsWith(name)) : null;
+function locate(f, p) {
+  const flat = [];
+  f.hunks.forEach((h, hunk) => {
+    const m = /@@ -(\d+)(?:,\d+)? \+(\d+)/.exec(h.header) || [0, 1, 1]; let was = +m[1], now = +m[2];
+    h.lines.forEach((l, line) => { flat.push({ hunk, line, no: l[0] === '-' ? was : now, sg: l[0], t: l[1].trim() }); if (l[0] !== '+') was++; if (l[0] !== '-') now++; });
+  });
+  const want = list(p.lines).map((l) => { l = String(l); const t = l.slice(1).trim(); return t && t !== '…' && t !== '...' ? { sg: l[0], t } : null; });
+  const first = want.findIndex(Boolean); if (first < 0) return [];
+  const same = (a, b) => a.t === b.t && (a.sg === '-') === (b.sg === '-');
+  let best = { n: 0 };
+  flat.forEach((from, start) => {
+    if (!same(from, want[first])) return;
+    const at = []; let next = start, n = 0, last = start;
+    want.forEach((w, i) => { if (!w) return; for (let k = next; k < flat.length; k++) if (same(flat[k], w)) { at[i] = flat[k]; last = k; next = k + 1; n++; break; } });
+    if (n > best.n || (n === best.n && last - start < best.span)) best = { n, at, span: last - start };
+  });
+  return best.at || [];
+}
+
+// The line over the scenes says the pictures are the agent's. Under a picture is said only what is not.
+const caption = (p) => has(p, 'screenshot') ? 'Screenshot by the author, from the description.' : '';
+
+// compile turns the saved walkthrough into scenes the page lists and draws. The counts of quoted
+// strings are gh hud's, from what it checked when the walkthrough was saved, not the agent's.
+function compile(walk) {
+  const tour = walk.tour, checks = walk.checks || [];
+  let quoted = 0, found = 0;
+  const scenes = list(tour.scenes).map((sc, i) => {
+    const c = checks[i] || { quoted: 0, found: 0, missing: [] };
+    quoted += c.quoted; found += c.found;
+    return {
+      group: ['see', 'wired', 'read'].includes(sc.group) ? sc.group : 'read', title: rich(sc.title), short: plain(sc.short || sc.title), say: rich(sc.say), unsaid: sc.inDescription === false,
+      files: list(sc.files), ask: sc.ask ? rich(sc.ask) : '', notes: list(sc.notes).map(rich),
+      cap: caption(sc.picture),
+      miss: c.missing || [], html: () => pics(sc.picture, i)
+    };
+  });
+  scenes.push({ group: 'left', short: 'What this walkthrough left out', title: 'What this walkthrough did not show you', say: 'Tests are counted and summed up here, not walked through, and any file that appears in no scene is listed.', cap: 'Counted by gh hud from the diff, not written by the agent.', files: [], notes: [], miss: [] });
+  return { kind: plain(tour.kind), headline: rich(tour.headline), lede: rich(tour.lede), scenes, quoted, found };
+}
+
+// ---- The page ----
+// pull is the pull request with its diff, walk the saved walkthrough ({} when there is none), status what the agent is doing.
+const S = { pull: null, walk: {}, T: null, status: { canMake: false }, view: 'pr', scene: 0, code: null, full: false };
+
+const hasWalk = () => !!(S.walk && S.walk.tour);
+// The pull request has moved when the walkthrough was checked against an earlier head commit.
+// since is how the pull request stands against it (see sinceMade in share.go): which scenes were drawn from files that have changed.
+const since = () => (hasWalk() && S.walk.since) || { moved: false, scenes: [], files: [] };
+const moved = () => !!since().moved;
+const staleScene = (i) => (since().scenes || []).includes(i + 1);
+const commit = (id) => '<span class="mono">' + esc(String(id || '').slice(0, 7)) + '</span>';
+const whose = () => (S.walk.mine ? 'your agent' : esc(S.walk.viewer || 'a teammate') + '\u2019s agent');
+function listed(numbers) {
+  if (numbers.length < 2) return 'Scene ' + numbers[0] + ' was';
+  return 'Scenes ' + numbers.slice(0, -1).join(', ') + ' and ' + numbers[numbers.length - 1] + ' were';
+}
+// What has happened to the pull request since the walkthrough was made, and whether that touches a scene.
+function sinceLine() {
+  const s = since();
+  let text = s.rewritten ? 'The branch was rewritten since this walkthrough was made' + (s.commits ? ', and is ' + plural(s.commits, 'commit') + ' on from where it was' : '')
+    : s.commits ? plural(s.commits, 'commit') + ' since this walkthrough was made'
+    : s.base ? 'The pull request was pointed at another branch since this walkthrough was made' : 'The pull request has changed since this walkthrough was made';
+  text = esc(text) + ', at ' + commit(S.walk.headSha) + '.';
+  if (s.base) text += ' It was made against <span class="mono">' + esc(s.base) + '</span> and now goes into <span class="mono">' + esc(S.pull.base) + '</span>.';
+  if (!s.known) return text;
+  if (s.same) return text + ' What the pull request changes is the same, so every scene still holds.';
+  if (s.scenes.length) return text + ' ' + listed(s.scenes) + ' drawn from ' + (s.files.length === 1 ? 'a file that has' : plural(s.files.length, 'file') + ' that have') + ' changed.';
+  return text + ' What changed is in files no scene was drawn from.';
+}
+function sinceBox(again) {
+  if (!moved()) return '';
+  return '<div class="moved' + (since().same ? ' calm' : '') + '"><span>' + sinceLine() + '</span>' + (since().same ? '' : again) + '</div>';
+}
+// Where the walkthrough is shared, or the button that shares it with a line on what that does. Only the viewer's own
+// can be shared, and not under --read-only. The card on the pull request stacks its buttons, so it takes the two apart.
+function shareParts(large) {
+  const w = S.walk;
+  if (w.shared) return { button: '', said: '<a href="' + esc(w.shared.url) + '" target="_blank" rel="noopener">' + ic('check', 13, 2.6) + 'Shared on the pull request' + ic('out', 12) + '</a><span>' + ago(w.shared.at) + (w.mine ? '' : ' by ' + esc(w.shared.by)) + '. Teammates with gh hud see it without making it again.</span>' };
+  if (!w.mine || S.status.readOnly) return { button: '', said: '' };
+  return {
+    button: '<button class="btn' + (large ? ' lg' : '') + '" id="shareBtn"' + (S.sharing ? ' disabled' : '') + '>' + ic('out', 13) + (S.sharing ? 'Sharing' : w.older ? 'Update the shared walkthrough' : 'Share on the pull request') + '</button>',
+    said: S.shareError ? '<span class="err">' + esc(S.shareError) + '</span>'
+      : '<span>' + (w.older ? 'Your comment on the pull request holds an earlier one.' : 'Posts it as a comment on GitHub, so teammates see it without making it again.') + '</span>'
+  };
+}
+function shareLine() {
+  const parts = shareParts(false);
+  return parts.said ? '<div class="shareline">' + parts.button + parts.said + '</div>' : '';
+}
+async function share() {
+  S.sharing = true; S.shareError = ''; render();
+  try { await ask('api/share', { method: 'POST' }); S.walk = await ask('walkthrough.json'); S.T = compile(S.walk); }
+  catch (e) { S.shareError = e.message; }
+  S.sharing = false; render();
+}
+
+function readHash() {
+  const h = new URLSearchParams(location.hash.slice(1));
+  S.view = h.get('view') === 'pr' || !hasWalk() ? 'pr' : 'tour';
+  S.scene = Math.max(0, parseInt(h.get('scene') || '1', 10) - 1);
+  S.code = h.get('code') ? parseInt(h.get('code'), 10) - 1 : null;
+}
+function writeHash(push) {
+  const h = new URLSearchParams();
+  if (S.view === 'tour') { if (S.scene) h.set('scene', S.scene + 1); if (S.code != null) h.set('code', S.code + 1); } else if (hasWalk()) h.set('view', 'pr');
+  const u = location.pathname + (h.toString() ? '#' + h.toString() : '');
+  if (u !== location.pathname + location.hash) history[push ? 'pushState' : 'replaceState'](null, '', u);
+}
+
+async function ask(path, options) {
+  const r = await fetch(path, Object.assign({ headers: { 'X-Gh-Hud': '1' } }, options));
+  if (r.status === 202 || r.status === 204) return {};
+  const body = await r.json().catch(() => ({}));
+  if (!r.ok) throw new Error(body.error || 'gh hud answered ' + r.status);
+  return body;
+}
+
+function ago(iso) {
+  const s = Math.max(0, (Date.now() - new Date(iso).getTime()) / 1000);
+  if (s < 90) return 'just now';
+  if (s < 3600 * 1.5) return Math.round(s / 60) + ' minutes ago';
+  if (s < 86400 * 1.5) return Math.round(s / 3600) + ' hours ago';
+  return Math.round(s / 86400) + ' days ago';
+}
+// A login is letters, digits and hyphens. A face that does not load leaves its first two letters.
+const avatar = (login) => { const safe = String(login || '').replace(/[^A-Za-z0-9_-]/g, ''); return '<span class="av">' + (safe ? '<img src="https://github.com/' + safe + '.png?size=44" alt="" data-initials="' + safe.slice(0, 2).toUpperCase() + '">' : '') + '</span>'; };
+document.addEventListener('error', (e) => { const img = e.target; if (img.tagName !== 'IMG') return;
+  if (img.dataset.initials) img.replaceWith(document.createTextNode(img.dataset.initials));
+  else if (img.dataset.shot != null) { const p = document.createElement('p'); p.className = 'shot-gone'; p.textContent = 'This screenshot could not be fetched from GitHub.'; img.parentNode.replaceWith(p); }
+}, true);
+
+// What each scene draws on, and what no scene covers: counted here from the diff, never written by the agent.
+const cited = (sc) => S.pull.files.filter((f) => sc.files.some((name) => name && f.path.includes(name)));
+const tally = (fs) => fs.reduce((a, f) => { a.add += f.additions; a.del += f.deletions; return a; }, { add: 0, del: 0 });
+function ledger() {
+  const seen = new Set();
+  S.T.scenes.forEach((sc) => cited(sc).forEach((f) => seen.add(f.path)));
+  const L = { shown: [], sum: [], out: [], total: 0, cases: 0, names: [] };
+  S.pull.files.forEach((f) => {
+    const n = f.additions + f.deletions; L.total += n;
+    if (f.kind === 'test') { const c = (f.cases || []).length; L.cases += c; (f.cases || []).forEach((t) => L.names.push({ t, p: f.path })); L.sum.push({ f, n, c }); }
+    else if (seen.has(f.path)) L.shown.push({ f, n }); else L.out.push({ f, n });
+  });
+  ['shown', 'sum', 'out'].forEach((k) => { L[k + 'N'] = L[k].reduce((a, x) => a + x.n, 0); L[k].sort((a, b) => b.n - a.n); });
+  return L;
+}
+
+function head() {
+  const pr = S.pull;
+  $('#head').innerHTML =
+    '<a class="brand-mark" href="' + HOME + '" aria-label="gh hud"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"><path d="M3 12h1M7.5 6v12M12 9v6M16.5 4v16M21 11v2"/></svg></a>' +
+    '<nav class="crumbs"><a href="' + HOME + '">' + esc(REPO) + '</a><span class="sep">/</span><span class="no">#' + esc(NUMBER) + '</span>' + (pr ? '<b>' + esc(pr.title) + '</b>' : '') + '</nav><span style="flex:1"></span>' +
+    (pr && S.view === 'tour' ? '<button class="btn ghost" id="toPr">' + ic('back') + 'Pull request</button>' : '') +
+    (pr && S.view === 'pr' && hasWalk() && !S.status.making ? '<button class="btn" id="toTour">Walkthrough' + ic('right') + '</button>' : '') +
+    (pr ? '<a class="btn ghost" href="' + esc(pr.url) + '" target="_blank" rel="noopener">GitHub' + ic('out', 13) + '</a>' : '');
+}
+
+// A pull request's description is Markdown its author wrote. Only the plain kinds are drawn (headings, lists,
+// code, quotes, tables, links to http addresses); markup in it is dropped and everything else is shown as text.
+function markdown(src) {
+  // Screenshots uploaded to GitHub are shown. Any other image is a link, so that reading a description asks no other site for anything.
+  const shown = (url) => shots().find((m) => url && url.includes(m.url.match(/[0-9a-f]{8}-[0-9a-f-]{27}/)[0]));
+  const inline = (t) => esc(t)
+    .replace(/`([^`]+)`/g, '<code>$1</code>')
+    .replace(/!\[([^\]]*)\]\((https?:\/\/[^\s)]+)\)/g, (m, alt, url) => shown(url) ? shotImg(shown(url)) : '<a href="' + url + '" target="_blank" rel="noopener">' + (alt || 'image') + '</a>')
+    .replace(/\[([^\]]+)\]\((https?:\/\/[^\s)]+)\)/g, '<a href="$2" target="_blank" rel="noopener">$1</a>')
+    .replace(/\*\*(.+?)\*\*/g, '<b>$1</b>').replace(/(^|[\s(])_([^_]+)_(?=[\s).,;:!?]|$)/g, '$1<i>$2</i>');
+  const lines = String(src || '').replace(/\r/g, '').replace(/<!--[\s\S]*?-->/g, '')
+    .replace(/<img\s[^>]*>/gi, (tag) => { const url = (/\bsrc\s*=\s*["']([^"']+)["']/i.exec(tag) || [])[1], m = shown(url); return m ? '![](' + m.url + ')' : ''; })
+    .replace(/<\/?[a-zA-Z][^>\n]*>/g, '').split('\n');
+  const out = []; let para = [], items = null, kind = '', fence = null, table = null;
+  const flush = () => {
+    if (para.length) { out.push('<p>' + inline(para.join(' ')) + '</p>'); para = []; }
+    if (items) { out.push('<' + kind + '>' + items.join('') + '</' + kind + '>'); items = null; }
+    if (table) { out.push('<table>' + table.map((row, i) => '<tr>' + row.map((c) => (i ? '<td>' : '<th>') + inline(c) + (i ? '</td>' : '</th>')).join('') + '</tr>').join('') + '</table>'); table = null; }
+  };
+  for (const line of lines) {
+    if (fence) { if (/^\s*```/.test(line)) { out.push('<pre>' + esc(fence.join('\n')) + '</pre>'); fence = null; } else fence.push(line); continue; }
+    let m;
+    if (/^\s*```/.test(line)) { flush(); fence = []; }
+    else if ((m = /^(#{1,6})\s+(.*?)\s*#*$/.exec(line))) { flush(); out.push((m[1].length < 3 ? '<h3>' : '<h4>') + inline(m[2]) + (m[1].length < 3 ? '</h3>' : '</h4>')); }
+    else if (/^\s*([-*_])\s*(\1\s*){2,}$/.test(line)) { flush(); out.push('<hr>'); }
+    else if ((m = /^\s*(?:[-*+]|(\d+)[.)])\s+(.*)$/.exec(line))) {
+      const want = m[1] ? 'ol' : 'ul';
+      if (!items || kind !== want) { flush(); items = []; kind = want; }
+      const box = /^\[([ xX])\]\s+(.*)$/.exec(m[2]);
+      items.push(box ? '<li class="' + (box[1] === ' ' ? 'todo' : 'did') + '">' + inline(box[2]) + '</li>' : '<li>' + inline(m[2]) + '</li>');
+    }
+    else if (/^\s*\|.*\|\s*$/.test(line)) { if (!table) { flush(); table = []; } if (!/^\s*\|[\s:|-]+\|\s*$/.test(line)) table.push(line.trim().slice(1, -1).split('|').map((c) => c.trim())); }
+    else if ((m = /^\s*>\s?(.*)$/.exec(line))) { flush(); out.push('<blockquote>' + inline(m[1]) + '</blockquote>'); }
+    else if (!line.trim()) flush();
+    else if (items && /^\s{2,}\S/.test(line)) items[items.length - 1] = items[items.length - 1].replace(/<\/li>$/, ' ' + inline(line.trim()) + '</li>');
+    else { if (items || table) flush(); para.push(line.trim()); }
+  }
+  if (fence) out.push('<pre>' + esc(fence.join('\n')) + '</pre>');
+  flush();
+  return out.join('') || '<p class="none">No description.</p>';
+}
+
+const KINDS = { source: 'Source', test: 'Tests', migration: 'Migrations', other: 'Fixtures, config, generated' };
+function sizes() {
+  const by = {}; let total = 0;
+  S.pull.files.forEach((f) => { const k = KINDS[f.kind] ? f.kind : 'other'; by[k] = (by[k] || 0) + f.additions + f.deletions; total += f.additions + f.deletions; });
+  const order = Object.keys(KINDS).filter((k) => by[k]);
+  return { total, html: total ? '<div class="size">' + order.map((k) => '<i class="k-' + k + '" style="flex:' + by[k] + '"></i>').join('') + '</div><div class="size-k">' + order.map((k) => '<span class="k-' + k + '">' + KINDS[k] + ' ' + num(by[k]) + '</span>').join('') + '</div>' : '' };
+}
+
+function prPage() {
+  const pr = S.pull;
+  const state = pr.state === 'MERGED' ? '<span class="chip merged">Merged</span>' : pr.state === 'CLOSED' ? '<span class="chip bad">Closed</span>' : pr.isDraft ? '<span class="chip">Draft</span>' : '<span class="chip good">Open</span>';
+  const verb = pr.state === 'MERGED' ? 'merged' : pr.state === 'CLOSED' ? 'wanted to merge' : 'wants to merge';
+  $('#main').innerHTML = '<div class="pr"><h1><span class="no">#' + pr.number + '</span>' + esc(pr.title) + '</h1>' +
+    '<div class="pr-meta">' + state + (pr.asked ? '<span class="chip acc">Review requested from you</span>' : '') + avatar(pr.author) + '<b>' + esc(pr.authorName || pr.author) + '</b><span>' + verb + ' ' + plural(pr.commits, 'commit') + ' into <span class="mono">' + esc(pr.base) + '</span></span><span>·</span><span><span class="add">+' + num(pr.additions) + '</span> <span class="del">−' + num(pr.deletions) + '</span></span><span>·</span><span>' + plural(pr.changedFiles, 'file') + '</span></div>' +
+    '<div class="pr-grid"><section class="card"><div class="card-h">Description</div><div class="desc' + (S.full ? '' : ' clamp') + '" id="desc">' + markdown(pr.body) + '</div><div class="desc-more" id="descMore" hidden><button class="btn ghost" id="fullBtn">Show all of it</button></div></section>' +
+    '<aside class="card make" id="make"></aside></div></div>';
+  // The description is cut short only when it is long enough to need it.
+  const desc = $('#desc');
+  if (desc.scrollHeight <= desc.clientHeight + 40) desc.classList.remove('clamp'); else if (!S.full) $('#descMore').hidden = false;
+  makeCard();
+}
+
+function makeCard() {
+  const el = $('#make'); if (!el) return;
+  const pr = S.pull, st = S.status, size = sizes();
+  const github = '<a class="btn lg" href="' + esc(pr.url) + '/files" target="_blank" rel="noopener">Open the diff on GitHub' + ic('out', 13) + '</a>';
+  if (st.making) {
+    const since = st.started ? Math.max(0, Math.round((Date.now() - new Date(st.started).getTime()) / 60000)) : 0;
+    const tried = (st.saves || 0) + (st.refused || 0);
+    const steps = [
+      ['Handing your agent the pull request', st.read ? 'done' : 'on'],
+      ['Reading ' + plural(pr.changedFiles, 'file') + ' and choosing the scenes', !st.read ? '' : tried ? 'done' : 'on'],
+      [tried > 1 ? 'Fixing what the check found, pass ' + tried : 'Checking every quoted string against the diff', tried ? 'on' : '']
+    ];
+    el.innerHTML = '<h2>Making the walkthrough</h2><p>Your agent is working through the pull request. ' + (since < 1 ? 'It has just started.' : plural(since, 'minute') + ' so far.') + ' A large one takes five to ten.</p><ol class="steps">' +
+      steps.map((s) => '<li class="' + s[1] + '"><span class="dot">' + (s[1] === 'done' ? ic('check', 10, 3.2) : '') + '</span>' + esc(s[0]) + '</li>').join('') + '</ol><p class="fine">You can close this page. It keeps going, and the walkthrough will be here when you come back.</p>';
+    return;
+  }
+  const cannot = st.canMake ? '' : '<p class="fine">gh hud makes a walkthrough by running your own <code>claude</code>, and Claude Code is not installed here.</p>';
+  if (hasWalk()) {
+    const n = S.T.scenes.length - 1;
+    el.innerHTML = '<h2>Walkthrough ready</h2><p>' + plural(n, 'scene') + ', made by ' + whose() + ' ' + ago(S.walk.writtenAt) + '.' + (moved() ? ' ' + sinceLine() : '') + '</p>' + size.html +
+      '<div class="cta"><button class="btn primary lg" id="toTour2">Open the walkthrough' + ic('right') + '</button><button class="btn lg" id="makeBtn"' + (st.canMake ? '' : ' disabled') + '>' + ic('redo') + 'Make it again</button>' + shareParts(true).button + '</div>' +
+      (shareParts(true).said ? '<div class="shareline">' + shareParts(true).said + '</div>' : '') + (st.error ? '<p class="fine">The last try to make it again failed:</p><p class="why">' + esc(st.error) + '</p>' : '') + cannot;
+    return;
+  }
+  if (st.error) {
+    el.innerHTML = '<h2>The walkthrough was not made</h2><p>Your agent stopped before saving one. This is what it said:</p><p class="why">' + esc(st.error) + '</p>' +
+      '<div class="cta"><button class="btn primary lg" id="makeBtn"' + (st.canMake ? '' : ' disabled') + '>' + ic('redo') + 'Try again</button>' + github + '</div>' + cannot;
+    return;
+  }
+  const big = size.total >= 800;
+  el.innerHTML = '<h2>' + (big ? 'Too big to read line by line' : 'See it as a walkthrough') + '</h2><p>' + plural(pr.changedFiles, 'file') + ' and ' + plural(size.total, 'changed line') + '. Have your agent turn ' + (big ? 'it' : 'the pull request') + ' into a walkthrough: a few scenes, each one sentence and one picture.</p>' + size.html +
+    '<div class="cta"><button class="btn primary lg" id="makeBtn"' + (st.canMake ? '' : ' disabled') + '>' + ic('spark', 15) + 'Make walkthrough</button>' + github + '</div>' +
+    (cannot || '<p class="fine">Runs <code>claude</code> on this machine with gh hud\'s instructions. It takes several minutes of your Claude usage.</p>');
+}
+
+const GROUP = { see: 'What you would see', wired: 'How it is wired', read: 'Worth reading', left: 'What this left out' };
+function tour() {
+  const pr = S.pull, T = S.T;
+  const rail = '<nav class="rail" aria-label="Scenes"><div class="rail-h">Walkthrough · ' + plural(T.scenes.length, 'scene') + '</div>' +
+    T.scenes.map((sc, i) => '<a href="#scene=' + (i + 1) + '" data-go="' + i + '"><span class="n">' + (i + 1) + '</span><span>' + sc.short + '</span>' + (sc.unsaid ? '<span class="u">Not in the author\'s summary</span>' : '') + (sc.ask ? '<span class="u q">To decide</span>' : '') + (staleScene(i) ? '<span class="u">Changed since</span>' : '') + '</a>').join('') +
+    '<div class="rail-sep"></div><div class="rail-keys"><span><kbd>J</kbd> <kbd>K</kbd> scene</span><span><kbd>C</kbd> code</span></div></nav>';
+  const scenes = T.scenes.map((sc, i) => {
+    const fs = cited(sc), t = tally(fs);
+    return '<section class="scene" id="sc' + i + '" data-i="' + i + '"><div class="eyebrow"><span class="n">' + (i + 1) + '</span><span>' + GROUP[sc.group] + '</span>' + (sc.unsaid ? '<span class="chip warn">Not in the author\'s summary</span>' : '') + (staleScene(i) ? '<span class="chip warn">Changed since this was made</span>' : '') + '</div>' +
+      '<h2>' + sc.title + '</h2><p class="say">' + sc.say + '</p>' +
+      '<figure class="stage" data-stage="' + i + '"></figure>' +
+      (sc.notes.length ? '<ol class="notes">' + sc.notes.map((n, j) => '<li><span class="pinno">' + (j + 1) + '</span><span>' + n + '</span></li>').join('') + '</ol>' : '') +
+      (sc.ask ? '<div class="askq"><b>To decide</b><span>' + sc.ask + '</span></div>' : '') +
+      (sc.miss.length ? '<div class="miss"><b>Shown as quoted, but not found in the diff</b>' + sc.miss.map((m) => '<span>' + esc(m) + '</span>').join('') + '</div>' : '') +
+      '<div class="foot">' + (fs.length ? '<button class="btn" data-code="' + i + '">' + ic('code') + 'Open the code</button><span>' + plural(fs.length, 'file') + ' · <span class="add">+' + num(t.add) + '</span> <span class="del">−' + num(t.del) + '</span></span>' : '<span>Counted from the whole diff</span>') + '</div></section>';
+  }).join('');
+  const again = '<button class="btn" id="makeBtn"' + (S.status.canMake ? '' : ' disabled') + '>' + ic('redo') + 'Make it again</button>';
+  // The agent ranks its questions. Five are shown and the rest are a click away; a sixth alone is shown, since the button
+  // would take as much room. One made before they were ranked shows all of them, in the order of its scenes.
+  const ranked = list(S.walk.tour.decide), place = (i) => { const at = ranked.indexOf(i + 1); return at < 0 ? 1000 + i : at; };
+  const settle = T.scenes.map((sc, i) => [sc, i]).filter(([sc]) => sc.ask).sort((a, b) => place(a[1]) - place(b[1]));
+  const shown = S.allAsks || !ranked.length || settle.length <= 6 ? settle.length : 5;
+  const asks = settle.length ? '<div class="card asks"><div class="card-h">' + plural(settle.length, 'thing') + ' to decide' + (ranked.length > 1 ? '<span class="sub">Most important first</span>' : '') + '</div>' +
+    settle.slice(0, shown).map(([sc, i], n) => '<a href="#scene=' + (i + 1) + '" data-go="' + i + '"><span class="n">' + (n + 1) + '</span><span>' + sc.ask + '</span><span class="to">Scene ' + (i + 1) + '</span></a>').join('') + (shown < settle.length ? '<button class="more" id="allAsks">Show ' + (settle.length - shown) + ' more</button>' : '') + '</div>' : '';
+  $('#main').innerHTML = '<div class="tour">' + rail + '<div class="col"><div class="lede"><div class="by">' + avatar(pr.author) + esc(pr.authorName || pr.author) + ' · #' + pr.number + ' · <span><span class="add">+' + num(pr.additions) + '</span> <span class="del">−' + num(pr.deletions) + '</span></span> · ' + plural(pr.changedFiles, 'file') + (T.kind ? ' · ' + T.kind : '') + '</div>' +
+    '<h1>' + T.headline + '</h1><p>' + T.lede + '</p>' +
+    '<p class="made">' + ic('spark', 12) + '<span>Made by ' + whose() + ' ' + ago(S.walk.writtenAt) + ', from the diff at ' + commit(S.walk.headSha) + '. gh hud found ' + T.found + ' of ' + T.quoted + ' quoted strings in the diff.</span></p>' +
+    shareLine() + sinceBox(again) + asks + '</div>' + scenes +
+    '<div class="card end"><div><h3>That is the whole pull request</h3><p>Review it on GitHub, or have your agent make the walkthrough again.</p></div><span style="flex:1"></span>' + (moved() && !since().same ? '' : again) + '<a class="btn primary lg" href="' + esc(pr.url) + '/files" target="_blank" rel="noopener">Review on GitHub' + ic('out', 13) + '</a></div></div></div>';
+  T.scenes.forEach((sc, i) => stage(i));
+  watch();
+}
+function stage(i) {
+  const sc = S.T.scenes[i], el = $('[data-stage="' + i + '"]');
+  if (!el) return;
+  el.classList.toggle('bare', !sc.cap);
+  el.innerHTML = (sc.group === 'left' ? ledgerHTML() : sc.html()) + (sc.cap ? '<figcaption class="cap">' + esc(sc.cap) + '</figcaption>' : '');
+  FX.wires(el);
+}
+function ledgerHTML() {
+  const L = ledger(), pc = (n) => L.total ? Math.round(n / L.total * 100) : 0;
+  const row = (c, t, s, n) => '<div class="lrow ' + c + '"><div class="l"><b>' + t + '</b><span>' + s + '</span></div><div class="bar"><i style="width:' + pc(n) + '%"></i></div><div class="v">' + plural(n, 'line') + '<small>' + pc(n) + '%</small></div></div>';
+  const top = L.sum.slice(0, 7).map((x) => '<li><span class="p mono">' + esc(x.f.path.split('/').pop()) + '</span><span class="c">' + plural(x.c, 'case') + ' · ' + num(x.n) + '</span></li>').join('') || '<li class="q">This pull request changes no tests.</li>';
+  const out = L.out.length ? L.out.slice(0, 8).map((x) => '<li><span class="p path mono">&lrm;' + esc(x.f.path) + '</span><span class="c">' + esc(x.f.kind) + ' · ' + num(x.n) + '</span></li>').join('') + (L.out.length > 8 ? '<li class="q">and ' + (L.out.length - 8) + ' more</li>' : '') : '<li class="q">Nothing: every file that is not a test appears in a scene.</li>';
+  const used = new Set(), note = (p) => { if (Array.isArray(p)) p.forEach(note); else if (p) { if (p.type === 'screenshot') used.add(p.image); note((p.before || {}).picture); note((p.after || {}).picture); } };
+  list(S.walk.tour.scenes).forEach((sc) => note(sc.picture));
+  const rest = shots().filter((m) => !used.has(m.id));
+  const pick = [], from = new Set(); L.names.forEach((n) => { if (pick.length < 6 && !from.has(n.p) && n.t.length < 86) { pick.push(n); from.add(n.p); } });
+  return '<div class="ledger">' + row('shown', 'Shown in a scene', plural(L.shown.length, 'file'), L.shownN) + row('sum', 'Summed up, not shown', plural(L.sum.length, 'test file') + ', ' + plural(L.cases, 'test case'), L.sumN) + row('out', 'In no scene', plural(L.out.length, 'file'), L.outN) + '</div>' +
+    '<div class="lcols"><div class="lbox"><h4>What the tests promise, in their own words</h4><ul>' + (pick.map((n) => '<li><span>' + esc(n.t) + '</span></li>').join('') || '<li class="q">No test names were found in the tests this adds.</li>') + '</ul></div>' +
+    '<div class="lbox"><h4>Files in no scene</h4><ul>' + out + '</ul><h4 style="margin-top:14px">Largest test files</h4><ul>' + top + '</ul></div></div>' +
+    (rest.length ? '<div class="lbox lshots"><h4>The author\'s screenshots in no scene</h4><div>' + rest.map(shotImg).join('') + '</div></div>' : '');
+}
+
+let io;
+function watch() {
+  if (io) io.disconnect();
+  io = new IntersectionObserver((es) => {
+    es.forEach((e) => { if (e.isIntersecting && S.view === 'tour') { S.scene = +e.target.dataset.i; mark(); writeHash(false); } });
+  }, { rootMargin: '-30% 0px -60% 0px' });
+  document.querySelectorAll('.scene').forEach((s) => io.observe(s));
+  mark();
+}
+function mark() { document.querySelectorAll('.rail a').forEach((a, i) => a.classList.toggle('on', i === S.scene)); }
+// At the very top nothing has entered the band the observer watches, so the first scene is marked by hand.
+window.addEventListener('scroll', () => { if (S.view === 'tour' && S.T && scrollY < 80 && S.scene) { S.scene = 0; mark(); writeHash(false); } }, { passive: true });
+function go(i, instant) {
+  i = Math.max(0, Math.min(S.T.scenes.length - 1, i));
+  const el = $('#sc' + i); if (el) el.scrollIntoView({ behavior: instant ? 'auto' : 'smooth', block: 'start' });
+}
+
+function drawer() {
+  const sc = S.view === 'tour' && S.code != null ? S.T.scenes[S.code] : null;
+  if (!sc) { $('#over').innerHTML = ''; return; }
+  const fs = cited(sc), from = S.file && fileOf(S.file);
+  if (from && !fs.includes(from)) fs.unshift(from);
+  $('#over').innerHTML = '<div class="scrim" data-close></div><aside class="drawer" role="dialog" aria-label="Code for this scene"><div class="dr-h"><div><b>' + sc.short + '</b><div class="muted" style="font-size:12.5px">The code scene ' + (S.code + 1) + ' was drawn from</div></div><span style="flex:1"></span><button class="btn ghost icon" data-close aria-label="Close">' + ic('x', 15) + '</button></div><div class="dr-b">' +
+    fs.map((f, j) => { const on = S.file ? f.path === S.file : !j; return '<div class="dfile"><button data-file="' + j + '" data-path="' + esc(f.path) + '"><span class="p">&lrm;' + esc(f.path) + '</span><span class="st"><span class="add">+' + f.additions + '</span> <span class="del">−' + f.deletions + '</span></span></button><div class="dcode" id="df' + j + '"' + (on ? '' : ' hidden') + '>' + (on ? codeHTML(f) : '') + '</div></div>'; }).join('') + '</div></aside>';
+  // Opened from a code picture, the file is shown at the first line the picture marks.
+  const mark = S.file && $('.dcode .look'); if (mark) mark.scrollIntoView({ block: 'center' });
+}
+// The lines of a file that the open scene's code pictures mark, or all of their lines when none is marked.
+function shownLines(f) {
+  const out = new Set(), add = (p) => { if (Array.isArray(p)) p.forEach(add); else if (p && p.type === 'code' && fileOf(p.file) === f) { const at = locate(f, p), look = list(p.look); at.forEach((a, i) => { if (a && (!look.length || look.includes(i + 1))) out.add(a.hunk + ':' + a.line); }); } else if (p) { add((p.before || {}).picture); add((p.after || {}).picture); } };
+  add((list(S.walk.tour.scenes)[S.code] || {}).picture);
+  return out;
+}
+function codeHTML(f) {
+  let n = 0, out = '', most = 400; const shown = shownLines(f);
+  // A long file is cut short, but not before the lines the scene shows.
+  f.hunks.reduce((before, h, hunk) => { h.lines.forEach((l, line) => { if (shown.has(hunk + ':' + line)) most = Math.max(most, before + line + 40); }); return before + h.lines.length; }, 0);
+  if (f.binary) return '<div class="more">A binary file. It is on GitHub.</div>';
+  for (const [hunk, h] of f.hunks.entries()) {
+    out += '<div class="hh">' + esc(h.header) + '</div>';
+    const m = /@@ -(\d+)(?:,\d+)? \+(\d+)/.exec(h.header) || [0, 1, 1]; let was = +m[1], now = +m[2];
+    for (const [line, l] of h.lines.entries()) { const no = l[0] === '-' ? was : now; if (l[0] !== '+') was++; if (l[0] !== '-') now++; if (n++ >= most) return out + '<div class="more">Stopped at ' + most + ' lines. The rest is on GitHub.</div>'; out += '<div class="' + (l[0] === '+' ? 'a' : l[0] === '-' ? 'd' : '') + (shown.has(hunk + ':' + line) ? ' look' : '') + '"><span class="no">' + no + '</span>' + l[0] + ' ' + esc(l[1]) + '</div>'; }
+  }
+  return out || '<div class="more">No lines changed: the file was only moved or its mode changed.</div>';
+}
+
+function render() {
+  document.title = '#' + NUMBER + (S.pull ? ' ' + S.pull.title : '') + ' · ' + REPO;
+  head();
+  if (!S.pull) return;
+  if (S.view === 'tour') tour(); else prPage();
+  drawer();
+}
+function note(title, text, button) {
+  head();
+  $('#main').innerHTML = '<div class="card note"><h2>' + esc(title) + '</h2><p>' + esc(text) + '</p><div class="cta">' + (button || '') + '<a class="btn" href="' + HOME + '">Back to ' + esc(REPO) + '</a></div></div>';
+}
+
+// While the agent works the page asks every two seconds how far it is. When it stops, the walkthrough it saved
+// is read and shown, or what it said is.
+let polling = null;
+function poll() {
+  if (polling) return;
+  polling = setInterval(async () => {
+    let st;
+    try { st = await ask('api/status'); } catch { return; }
+    S.status = st;
+    if (st.making) { makeCard(); return; }
+    clearInterval(polling); polling = null;
+    if (st.writtenAt && st.writtenAt !== (S.walk && S.walk.writtenAt)) {
+      S.walk = await ask('walkthrough.json'); S.T = compile(S.walk);
+      S.view = 'tour'; S.scene = 0; S.code = null; writeHash(true); render(); scrollTo(0, 0);
+    } else render();
+  }, 2000);
+}
+async function make() {
+  try { await ask('api/walkthrough', { method: 'POST' }); } catch (e) { S.status = Object.assign({}, S.status, { error: e.message }); S.view = 'pr'; render(); return; }
+  S.status = Object.assign({}, S.status, { making: true, started: new Date().toISOString(), read: false, saves: 0, refused: 0, error: '' });
+  S.view = 'pr'; S.code = null; writeHash(true); render(); scrollTo(0, 0);
+  poll();
+}
+
+async function open() {
+  $('#main').innerHTML = '<div class="wait"><span class="spin"></span>Reading the pull request from GitHub</div>';
+  try {
+    // Opening the repository is what lets its dashboard, and this page, ask GitHub about it.
+    await ask(HOME + 'api/open', { method: 'POST' });
+    [S.pull, S.walk, S.status] = await Promise.all([ask('pull.json'), ask('walkthrough.json'), ask('api/status')]);
+  } catch (e) {
+    note('This pull request could not be read', e.message, '<button class="btn primary" id="retry">Try again</button>');
+    return;
+  }
+  if (hasWalk()) S.T = compile(S.walk);
+  readHash(); render();
+  if (S.view === 'tour' && S.scene) requestAnimationFrame(() => go(S.scene, true));
+  if (S.status.making) poll();
+  // With --dev the page is served from its source, and reloads itself when that changes.
+  if (S.status.dev) setInterval(async () => { try { const v = await ask('api/page'); if (v.page && v.page !== S.status.page) location.reload(); } catch { /* the server is restarting */ } }, 1000);
+}
+
+document.addEventListener('click', (e) => {
+  const t = e.target.closest('button, a, [data-close]');
+  if (!t) return;
+  if (t.id === 'openBtn' || t.id === 'retry') { open(); return; }
+  if (t.id === 'makeBtn') { make(); return; }
+  if (t.id === 'shareBtn') { share(); return; }
+  if (t.id === 'allAsks') { const n = document.querySelectorAll('.asks a').length; S.allAsks = true; render(); document.querySelectorAll('.asks a')[n].focus({ preventScroll: true }); return; }
+  if (t.id === 'fullBtn') { S.full = true; $('#desc').classList.remove('clamp'); $('#descMore').hidden = true; return; }
+  if (t.id === 'toPr') { S.view = 'pr'; S.code = null; writeHash(true); render(); scrollTo(0, 0); return; }
+  if (t.id === 'toTour' || t.id === 'toTour2') { S.view = 'tour'; S.scene = 0; writeHash(true); render(); scrollTo(0, 0); return; }
+  if (t.dataset.go != null) { e.preventDefault(); go(+t.dataset.go); return; }
+  if (t.dataset.code != null) { S.code = +t.dataset.code; S.file = t.dataset.path || ''; writeHash(false); drawer(); return; }
+  if (t.dataset.close != null) { S.code = null; writeHash(false); drawer(); return; }
+  if (t.dataset.file != null) { const f = S.pull.files.find((x) => x.path === t.dataset.path), el = $('#df' + t.dataset.file); if (!el.innerHTML) el.innerHTML = codeHTML(f); el.hidden = !el.hidden; return; }
+});
+document.addEventListener('keydown', (e) => {
+  if (e.metaKey || e.ctrlKey || e.altKey || /INPUT|TEXTAREA/.test(e.target.tagName) || !S.pull) return;
+  const k = e.key.toLowerCase();
+  if (k === 'escape') { if (S.code != null) { S.code = null; writeHash(false); drawer(); } return; }
+  if (S.view !== 'tour') return;
+  if (k === 'j' || k === 'arrowright') go(S.scene + 1);
+  else if (k === 'k' || k === 'arrowleft') go(S.scene - 1);
+  else if (k === 'c') { S.file = ''; S.code = S.code == null && cited(S.T.scenes[S.scene]).length ? S.scene : null; writeHash(false); drawer(); }
+});
+window.addEventListener('popstate', () => { if (!S.pull) return; readHash(); render(); if (S.view === 'tour') requestAnimationFrame(() => go(S.scene, true)); });
+
+// Another site may send the browser here, and reading a pull request asks GitHub on the viewer's behalf.
+// So a page reached that way asks first, as the dashboard does before it opens a repository.
+if (!/^\d+$/.test(NUMBER || '')) note('Not a pull request', 'The address should end in a pull request\'s number.');
+else if (document.documentElement.dataset.arrived === 'elsewhere') note('Open pull request #' + NUMBER + ' of ' + REPO + '?', 'Another site sent you here. gh hud will read this pull request from GitHub as you.', '<button class="btn primary" id="openBtn">Open it</button>');
+else open();
+})();
+</script>
+</body>
+</html>
