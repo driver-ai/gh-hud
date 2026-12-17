@@ -36,6 +36,7 @@ const usage = `gh hud: what needs you in a repository, and what everyone else is
                       or with --pull the walkthrough of one pull request
   gh hud linear       say whether Linear is connected; with login or logout,
                       store or remove the API key that adds issues
+  gh hud version      print which version this is, as --version does
   gh hud licenses     print the license, and those of the software inside
 
 Flags (before or after the command):
@@ -83,6 +84,7 @@ func runCommand(args []string) error {
 	walkModel := flags.String("walkthrough-model", "", "")
 	pull := flags.Int("pull", 0, "")
 	all := flags.Bool("all", false, "")
+	showVersion := flags.Bool("version", false, "")
 	if err := flags.Parse(args); err != nil {
 		if err == flag.ErrHelp {
 			return nil
@@ -90,6 +92,9 @@ func runCommand(args []string) error {
 		return err
 	}
 
+	if *showVersion {
+		command = "version"
+	}
 	if *all && *repoFlag != "" {
 		return fmt.Errorf("--all is every repository, so it does not go with --repo")
 	}

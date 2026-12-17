@@ -35,6 +35,7 @@ A repository's page has three views, each at its own address:
 | `gh hud digest` | Print the summary an agent reads |
 | `gh hud mcp` | Run the MCP server |
 | `gh hud linear` | Say whether Linear is connected; `login` and `logout` store and remove its key |
+| `gh hud version` | Print which version this is; `--version` does the same |
 | `gh hud licenses` | Print its license, and those of the software inside |
 
 `--repo owner/name` shows another repository from any folder, `--read-only` never changes anything on GitHub, and `gh hud help` lists the rest.
