@@ -47,6 +47,7 @@ Flags (before or after the command):
   --port N            dashboard port (default: first free from 7857)
   --every 5m          how often the dashboard collects again; 0 turns it off
   --no-open           do not open the browser
+  --version           print which version this is and exit
   --read-only         never change anything on GitHub (Done stays local)
   --pull N            with mcp: the pull request to make a walkthrough of
   --briefing-model M  the Claude model that Update briefing runs, such as
