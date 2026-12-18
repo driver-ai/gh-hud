@@ -1967,9 +1967,11 @@ function walksPanel() {
 function inboxPanel() {
   const [about, worth, watch] = ['about', 'worth', 'watch'].map((group) => X.notifs[group].filter((n) => !notifDone(n)));
   const total = about.length + worth.length + watch.length;
-  const acts = (n) => `<span class="acts"><button type="button" class="btn ghost icon" ${act('done', notifKey(n))} aria-label="Done" data-tip="Done: ${TIP_DONE.toLowerCase()}">${icon('check', 14)}</button>${unsubButton(n)}</span>`;
+  // A pull request's row also opens its page here, where its walkthrough is or can be made: GitHub is a click on the title.
+  const walkTo = (n) => { if (n.type !== 'PullRequest' || !n.number) return ''; const said = walkOf(n.repo, n.number) ? 'Open the walkthrough' : 'See it scene by scene'; return `<a class="btn ghost icon" href="${walkHref(n.repo, n.number)}" aria-label="${said}" data-tip="${said}">${icon('route', 14)}</a>`; };
+  const acts = (n) => `<span class="acts">${walkTo(n)}<button type="button" class="btn ghost icon" ${act('done', notifKey(n))} aria-label="Done" data-tip="Done: ${TIP_DONE.toLowerCase()}">${icon('check', 14)}</button>${unsubButton(n)}</span>`;
   // Across repositories the line under each notification starts with its repository, as rows do in Needs you.
-  const line = (n, reason) => { const why = [repoTag(n.repo), reason].filter(Boolean).join(' · '); return `<div class="mini"><span class="t two">${n.unread ? '<span class="unread" role="img" aria-label="Unread" data-tip="Unread"></span>' : ''}${notifMark(n)}${titled(notifUrl(n), n.number, n.title)}</span><span class="m">${n.pr ? faces(n.pr) : ''}${age(n.updatedAt, 'Last activity')}</span>${why ? `<span class="why">${why}</span>` : ''}${acts(n)}</div>`; };
+  const line = (n, reason) => { const why = [[repoTag(n.repo), reason].filter(Boolean).join(' · '), n.type === 'PullRequest' ? walkChip(n.pr || n) : ''].filter(Boolean).join(' '); return `<div class="mini"><span class="t two">${n.unread ? '<span class="unread" role="img" aria-label="Unread" data-tip="Unread"></span>' : ''}${notifMark(n)}${titled(notifUrl(n), n.number, n.title)}</span><span class="m">${n.pr ? faces(n.pr) : ''}${age(n.updatedAt, 'Last activity')}</span>${why ? `<span class="why">${why}</span>` : ''}${acts(n)}</div>`; };
   const nothing = '<p class="empty">Nothing.</p>';
   const all = state.more.has('inbox');
   const worthShown = all ? worth : worth.slice(0, 4);
