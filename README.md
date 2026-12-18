@@ -219,7 +219,7 @@ A pull request whose page you opened also has a folder, `pulls/<number>/`: `pull
 | `"commitEmails": ["you@work.example"]` | Only if gh hud misses some of your commits: other addresses you commit under, counted as yours for "files you last edited" |
 | `"linear": {"teams": ["ENG"], "people": {"Dana Okafor": "dana-o"}}` | Only with a Linear key, and only where the defaults are wrong. `teams` names the Linear teams to ask about instead of the ones the pull requests name. `people` says who is who: a Linear name or email address, then a GitHub login |
 | `"hideWorkflows": ["Nightly cleanup"]` | Workflows to leave out of the CI card, by name |
-| `"sideCards": ["dependabot", "notifications", "ci"]` | Your own order for the cards in the right column of Focus. The ones you leave out follow in the usual order: Notifications, CI, Dependabot alerts |
+| `"sideCards": ["dependabot", "notifications", "ci"]` | Your own order for the cards in the right column of Focus. The ones you leave out follow in the usual order: Notifications, Dependabot alerts, CI |
 
 The alerts card needs permission to read the repository's Dependabot alerts. Without it the card stays away and the rest of the dashboard is unchanged.
 

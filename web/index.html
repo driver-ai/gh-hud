@@ -2317,7 +2317,7 @@ function foot() {
 /* ---------- render and events ---------- */
 // The cards of the right column, in the order they are shown. context.json may list some or all of
 // these names as sideCards to put those first, in that order; the rest follow as they are here.
-const SIDE = { notifications: inboxPanel, ci: ciPanel, dependabot: alertsPanel };
+const SIDE = { notifications: inboxPanel, dependabot: alertsPanel, ci: ciPanel };
 function sideCards() {
   const asked = (Array.isArray(C.sideCards) ? C.sideCards : []).map((name) => String(name).toLowerCase()).filter((name) => SIDE[name]);
   return [...new Set([...asked, ...Object.keys(SIDE)])].map((name) => SIDE[name]()).join('');
