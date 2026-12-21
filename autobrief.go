@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"os"
 	"strings"
+	"sync"
 	"time"
 )
 
@@ -20,8 +21,11 @@ import (
 //     nobody looks cost one briefing when someone does, not one each time;
 //   - the last automatic one, finished or failed, started more than
 //     autoCooldown ago, and fewer than autoDaily started in the last day.
+//     Both count every dashboard of this gh hud together, the view of all
+//     repositories included: the usage they spend is one person's.
 
 // autoBriefing is what a dashboard needs to start a briefing by itself.
+// Every dashboard of the process has the same one.
 type autoBriefing struct {
 	agent, model string
 	// settle is how long a briefing must have stayed due, from the first
@@ -30,6 +34,26 @@ type autoBriefing struct {
 	// right after by Refresh, a reload or a closed pull request is not. It
 	// is 0 when the dashboard does not collect on a timer.
 	settle time.Duration
+
+	mu sync.Mutex
+	// started is when the automatic briefings of the last day began, on any
+	// dashboard.
+	started []time.Time
+}
+
+// begun is when the automatic briefings of the day before now began.
+func (a *autoBriefing) begun(now time.Time) []time.Time {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	a.started = withinDay(a.started, now)
+	return a.started
+}
+
+// begin notes that one starts now.
+func (a *autoBriefing) begin(now time.Time) {
+	a.mu.Lock()
+	a.started = append(withinDay(a.started, now), now)
+	a.mu.Unlock()
 }
 
 const (
@@ -150,8 +174,9 @@ func (d *dashboard) maybeBrief(ctx context.Context) {
 	}
 	defer d.deciding.Unlock()
 	now := time.Now()
+	started := d.auto.begun(now)
 	d.mu.Lock()
-	held := d.briefing || autoHeld(now, d.due, d.auto.settle, d.seen, d.started)
+	held := d.briefing || autoHeld(now, d.due, d.auto.settle, d.seen, started)
 	d.mu.Unlock()
 	if held {
 		return
@@ -163,8 +188,8 @@ func (d *dashboard) maybeBrief(ctx context.Context) {
 		d.mu.Unlock()
 		return
 	}
-	d.started = append(withinDay(d.started, now), now)
 	d.mu.Unlock()
+	d.auto.begin(now)
 	fmt.Fprintf(os.Stderr, "%s: writing a briefing, for what changed since the last (%s)\n", d.name(), strings.Join(why, ", "))
 	d.writeBriefing(ctx, d.auto.agent, d.auto.model)
 }

@@ -54,7 +54,8 @@ Flags (before or after the command):
                       sonnet (default: the one claude uses)
   --auto-briefing     update the briefing without a click, when enough has
                       changed since it was written and the page is in view;
-                      at most every 30 minutes and 12 times a day
+                      at most every 30 minutes and 12 times a day, over
+                      all repositories together
   --walkthrough-model M
                       the Claude model that Make walkthrough runs
                       (default: the one claude uses)
