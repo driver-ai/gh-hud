@@ -108,6 +108,8 @@ The page is compiled into the binary, so an agent cannot change how it looks. It
 
 With [Claude Code](https://claude.com/claude-code) installed, the briefing at the top of the dashboard has an **Update briefing** button. It runs `claude` once, without a terminal, giving it those two tools and nothing else. That takes a minute or two and counts toward your Claude usage, so it only runs when you click. `--briefing-model sonnet` picks the model it uses.
 
+A briefing does not change until it is written again, so the page says how it has aged. A point whose pull request has merged or closed since is crossed out. The line under the points says how long ago the agent wrote them and what has changed since, such as a review asked of you or new notifications about you. When a lot has changed, or the pull request the headline names is done, the computed headline leads instead and the briefing folds away under **Earlier briefing**. None of this runs an agent: it compares the collection with what the briefing was written from.
+
 `gh hud --auto-briefing` lets the dashboard start that run itself. It is off unless you ask for it, and it is held back so that it does not spend your usage on a briefing nobody reads:
 
 - **Enough has changed.** Each briefing is saved with the facts it was written from (`briefed.json`). After every collection the new facts are compared with them and each difference is weighed. A review asked of you, a new failing check or conflict on your pull request, changes requested, or new activity on a notification is enough alone. Someone else's pull request opening or merging counts a tenth of that. A collection that changed nothing starts nothing.

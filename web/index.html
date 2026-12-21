@@ -173,9 +173,21 @@ kbd { display: inline-block; min-width: 18px; padding: 0 4px; border: 1px solid 
 .points li { display: grid; grid-template-columns: 15px minmax(0, 1fr); gap: var(--mark-gap); color: var(--fg-2); }
 .points .glyph:empty::before { content: ""; width: 5px; height: 5px; background: var(--accent); border-radius: 1px; }
 /* A point whose pull request has merged since it was written is set back. Its merged mark's tip says why. */
-.points .stale .said { color: var(--muted-fg); }
-.points .stale .said a { color: inherit; text-decoration: underline; text-decoration-color: var(--border); }
+.points .stale .said { color: var(--muted-fg); text-decoration: line-through; }
+.points .stale .said a { color: inherit; text-decoration: line-through; }
 .points .stale .said .av { opacity: 0.6; }
+/* What became of the pull request a crossed-out point names. An inline block, so the line through the point stops before it. */
+.points .gone { display: inline-block; margin-left: 6px; padding: 1px 6px; border: 1px solid var(--border); border-radius: 999px; font-size: 11.5px; white-space: nowrap; }
+/* A briefing too far out of date is folded under the computed headline. The vitals then sit at the top of the card, so
+   unfolding it does not move them. */
+.brief:has(.earlier) { align-items: start; }
+.earlier { margin-top: 12px; max-width: 78ch; }
+.earlier .fold { display: flex; align-items: center; gap: 4px; padding: 0; border: 0; background: none; color: var(--muted-fg); font: inherit; font-size: 12.5px; cursor: pointer; }
+.earlier .fold:hover { color: var(--fg); }
+.earlier .fold .ic { transition: rotate 0.12s ease; }
+.earlier .fold[aria-expanded="true"] .ic { rotate: 90deg; }
+.earlier .was { display: flex; gap: 7px; margin-top: 10px; color: var(--muted-fg); }
+.earlier .was .ic { flex: none; color: var(--accent); margin-top: 3px; }
 /* A person named in the agent's words is their face, the size the short lists use, sitting on the line of text. */
 .face .av { width: 18px; height: 18px; vertical-align: middle; margin-top: -2px; }
 /* Where the agent's lines came from, and the button that has it write them again. */
@@ -1541,7 +1553,7 @@ function briefing() {
     : !onFocus ? (stale.length ? `${stale.map((counted) => plural(...counted)).join(' and ')} ${stale.length === 1 && stale[0][0] === 1 ? 'has' : 'have'} had no activity in ${STALE_DAYS} days.` : `Nothing open has gone ${STALE_DAYS} days without activity.`)
     : acts.length ? `${acts.length} ${acts.length === 1 ? 'thing needs' : 'things need'} you.` : 'Nothing needs you right now.';
   return `<section class="card brief" aria-label="Briefing">
-    <div>${briefLines((onPulse ? B.pulse : onFocus ? B.headline : '') || computed, onFocus ? B.points || [] : [])}</div>
+    <div>${briefLines((onPulse ? B.pulse : onFocus ? B.headline : '') || computed, onFocus ? B.points || [] : [], { computed })}</div>
     ${vitalButtons(vitals)}
   </section>`;
 }
@@ -1549,18 +1561,48 @@ function briefing() {
 // The agent's headline and points, then the line that says which lines it wrote and the button that has it write
 // them again. A repository page and the view of all repositories draw the same top card with them.
 // note goes under the headline, and held says why the agent's headline is not the one shown.
-function briefLines(headline, points, { note = '', held = '', agent = true } = {}) {
-  const wrote = B.writtenAt ? `Your agent wrote the lines with this mark ${new Date(B.writtenAt).toDateString() === new Date().toDateString() ? 'at ' + clock(B.writtenAt) : 'on ' + day(B.writtenAt)}.${held ? ' ' + held : ''} The rest is computed.`
+// A briefing ages in three steps. A point whose pull request has merged or closed since is crossed out. Once anything
+// it was written from has changed, the line under it says what. And when that is far too much (status says so), or the
+// pull request its headline names is done, the computed headline leads and the briefing folds away under it.
+function briefLines(headline, points, { note = '', held = '', agent = true, computed = '' } = {}) {
+  // Status is polled apart from the briefing, so what it says changed counts only for the briefing shown.
+  const drift = B.writtenAt && S.briefingAt === B.writtenAt ? S.briefingDrift : null;
+  const since = drift ? ` ${plural(drift.count, 'change')} since: ${linkify(drift.changes.join(', '))}${drift.more ? `, and ${drift.more} more` : ''}.` : '';
+  const done = B.writtenAt && agent && computed && headline !== computed ? pointGone(headline) : null;
+  const fold = Boolean(done || (drift?.far && agent && computed && headline !== computed));
+  const when = B.writtenAt ? `<span data-tip="${esc(`${day(B.writtenAt)}, ${clock(B.writtenAt)}`)}">${ago(B.writtenAt)}</span>` : '';
+  const wrote = B.writtenAt ? `Your agent wrote the lines with this mark ${when}.${since}${held ? ' ' + held : ''} The rest is computed.`
     : S.canBrief ? 'No briefing yet. Your agent can add its reading here.' : (ALL ? 'No briefing yet. Run <span class="mono">claude mcp add gh-hud-all -- gh hud mcp --all</span>, then ask your agent to update gh hud and its reading appears here.' : 'No briefing yet. Ask your agent to update gh hud and its reading appears here.');
+  const line = (point) => {
+    const gone = pointGone(point);
+    const mark = gone ? stateMark('', [gone.how === 'closed' ? 'closed' : 'merge', `${gone.how === 'closed' ? 'Closed' : 'Merged'} since your agent wrote this line. Update the briefing for a fresh reading.`, gone.how]) : pointMark(point);
+    return `<li class="${gone ? 'stale' : ''}"><span class="glyph">${mark}</span><span class="said">${withFaces(linkify(point))}${gone ? ` <span class="gone">${gone.how}${gone.at ? ' ' + day(gone.at) : ''}</span>` : ''}</span></li>`;
+  };
+  const list = points.length ? `<ul class="points">${points.map(line).join('')}</ul>` : '';
+  const button = S.canBrief ? `<button type="button" class="btn ${fold || drift?.due || points.some(pointStale) ? 'primary' : ''}" ${act('brief')} ${S.briefing || lost ? 'disabled' : ''} data-tip="${S.briefing && S.briefingAuto ? 'gh hud started this itself, because enough has changed since the last briefing (--auto-briefing). It takes a minute or two and counts toward your Claude usage.' : 'Runs Claude Code to read this page\'s collection and rewrite the lines marked with a spark. It takes a minute or two and counts toward your Claude usage.'}">${S.briefing ? '<span class="spin"></span>Writing briefing…' : 'Update briefing'}</button>` : '';
+  const failed = S.briefingError && !S.briefing ? ` <span data-tip="${esc(S.briefingError)}${S.briefingAuto ? ' (gh hud started this one itself, with --auto-briefing, and will wait longer before the next. Update briefing tries again now.)' : ''}">The last ${S.briefingAuto ? 'automatic ' : ''}update failed.</span>` : '';
+  if (fold) {
+    const open = state.open.has('earlier');
+    const why = since || ` The pull request its headline names ${done.how === 'closed' ? 'closed' : 'merged'} since.`;
+    return `<h1>${esc(computed)}</h1>
+      ${note}
+      <div class="prov-row" role="status">
+        ${button}
+        <p class="prov">${icon('clock', 14)}<span>Your agent's briefing from <span data-tip="${esc(clock(B.writtenAt))}">${day(B.writtenAt)}</span> is out of date, so the line above is computed.${why}${failed}</span></p>
+      </div>
+      <div class="earlier">
+        <button type="button" class="fold" ${act('toggle', 'earlier')} aria-expanded="${open}">${icon('right', 13)}Earlier briefing</button>
+        ${open ? `<p class="was">${spark()}<span>${withFaces(linkify(headline))}</span></p>${list}` : ''}
+      </div>`;
+  }
   return `<h1>${esc(headline)}</h1>
       ${note}
-      ${points.length ? `<ul class="points">${points.map((point) => { const stale = pointStale(point); return `<li class="${stale ? 'stale' : ''}"><span class="glyph">${stale ? stateMark('', ['merge', 'Merged since your agent wrote this line. Update the briefing for a fresh reading.', 'merged']) : pointMark(point)}</span><span class="said">${withFaces(linkify(point))}</span></li>`; }).join('')}</ul>` : ''}
+      ${list}
       ${agent ? `<div class="prov-row" role="status">
-        ${S.canBrief ? `<button type="button" class="btn ${points.some(pointStale) ? 'primary' : ''}" ${act('brief')} ${S.briefing || lost ? 'disabled' : ''} data-tip="${S.briefing && S.briefingAuto ? 'gh hud started this itself, because enough has changed since the last briefing (--auto-briefing). It takes a minute or two and counts toward your Claude usage.' : 'Runs Claude Code to read this page\'s collection and rewrite the lines marked with a spark. It takes a minute or two and counts toward your Claude usage.'}">${S.briefing ? '<span class="spin"></span>Writing briefing…' : 'Update briefing'}</button>` : ''}
-        <p class="prov">${spark()}<span>${wrote}${S.briefingError && !S.briefing ? ` <span data-tip="${esc(S.briefingError)}${S.briefingAuto ? ' (gh hud started this one itself, with --auto-briefing, and will wait longer before the next. Update briefing tries again now.)' : ''}">The last ${S.briefingAuto ? 'automatic ' : ''}update failed.</span>` : ''}</span></p>
+        ${button}
+        <p class="prov">${spark()}<span>${wrote}${failed}</span></p>
       </div>` : ''}`;
 }
-
 // The mark that leads one of the agent's points is computed from what the point names, in the marks the rows use:
 // the first pull request it names as that pull request stands now, else its subject where a word gives it away, else
 // the first issue. A point that names none of these keeps a plain bullet.
@@ -1576,8 +1618,20 @@ function pointPr(text) {
   const number = /(?<![\w&])#(\d{2,5})\b/.exec(text);
   return (across ? X.open.find((p) => keyOf(p.repo, 'pr:' + p.number) === keyOf(across[1], 'pr:' + across[2])) : number && X.byNum?.get(Number(number[1]))) || null;
 }
-// A point is stale once the pull request it is about has merged after the agent wrote it: what it asks is likely done.
-const pointStale = (text) => { const pr = pointPr(text); return Boolean(pr && !pr.isOpen && pr.mergedAt && (!B.writtenAt || ts(pr.mergedAt) > ts(B.writtenAt))); };
+// What became of the first pull request a line names, when that happened after the agent wrote the line: what it asks
+// is likely done. A repository's page has its merged pull requests and when each merged. The view of all repositories
+// has only open ones, so it asks the inbox, which says merged or closed but not when.
+function pointGone(text) {
+  const after = (at) => !B.writtenAt || ts(at) > ts(B.writtenAt);
+  if (!ALL) {
+    const pr = pointPr(text);
+    return pr && !pr.isOpen && pr.mergedAt && after(pr.mergedAt) ? { how: 'merged', at: pr.mergedAt } : null;
+  }
+  const named = /\b([\w.-]+\/[\w.-]+)#(\d+)\b/.exec(text);
+  const told = named && (X.notifications ?? D.notifications ?? []).find((n) => keyOf(n.repo, 'pr:' + n.number) === keyOf(named[1], 'pr:' + named[2]) && (n.state === 'merged' || n.state === 'closed') && after(n.updatedAt));
+  return told ? { how: told.state, at: '' } : null;
+}
+const pointStale = (text) => Boolean(pointGone(text));
 function pointMark(text) {
   const pr = pointPr(text);
   if (pr) return prMark(pr);
@@ -1794,6 +1848,7 @@ function homeBrief() {
       note: capped ? `<p class="prov"><span>${esc(capped)}</span></p>` : '',
       held: forAll,
       agent: homeBriefs,
+      computed: headline,
     })}</div>
     ${vitalButtons(vitals)}
   </section>`;
@@ -3129,7 +3184,7 @@ async function load() {
 // when a collection or a briefing run starts or ends. Otherwise leave the page alone.
 async function poll() {
   if (!shown) return;
-  const phase = () => `${S.syncing}|${S.error}|${S.briefing}|${S.briefingAuto}|${S.briefingError}`;
+  const phase = () => `${S.syncing}|${S.error}|${S.briefing}|${S.briefingAuto}|${S.briefingError}|${JSON.stringify(S.briefingDrift ?? '')}`;
   const before = phase();
   try { S = await status(); } catch (error) {
     if (error.notOpen) return offerToOpen();
