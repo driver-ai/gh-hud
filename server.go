@@ -335,12 +335,13 @@ func (s *server) add(ctx context.Context, slug string) (*dashboard, error) {
 // writeBriefing asks the agent for a new briefing unless it is already
 // writing one. It takes a minute or two of the viewer's Claude usage, so a
 // click starts it, and with --auto-briefing the dashboard itself, when
-// enough has changed and someone is looking (see autobrief.go).
-func (d *dashboard) writeBriefing(ctx context.Context, agent, model string) {
+// enough has changed and someone is looking (see autobrief.go). It says
+// whether this call started one.
+func (d *dashboard) writeBriefing(ctx context.Context, agent, model string) bool {
 	d.mu.Lock()
 	if d.briefing {
 		d.mu.Unlock()
-		return
+		return false
 	}
 	d.briefing, d.briefErr = true, ""
 	d.mu.Unlock()
@@ -359,6 +360,7 @@ func (d *dashboard) writeBriefing(ctx context.Context, agent, model string) {
 		}
 		d.mu.Unlock()
 	}()
+	return true
 }
 
 // historyPatience is how long a collection waits for the first copy of the

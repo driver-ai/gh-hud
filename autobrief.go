@@ -189,7 +189,10 @@ func (d *dashboard) maybeBrief(ctx context.Context) {
 		return
 	}
 	d.mu.Unlock()
-	d.auto.begin(now)
-	fmt.Fprintf(os.Stderr, "%s: writing a briefing, for what changed since the last (%s)\n", d.name(), strings.Join(why, ", "))
-	d.writeBriefing(ctx, d.auto.agent, d.auto.model)
+	// A click may have started one since the look above. That one is not
+	// automatic, and does not count against the limits.
+	if d.writeBriefing(ctx, d.auto.agent, d.auto.model) {
+		d.auto.begin(now)
+		fmt.Fprintf(os.Stderr, "%s: writing a briefing, for what changed since the last (%s)\n", d.name(), strings.Join(why, ", "))
+	}
 }
