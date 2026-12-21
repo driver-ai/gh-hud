@@ -1,6 +1,8 @@
 package main
 
 import (
+	"context"
+	"os/exec"
 	"testing"
 	"time"
 )
@@ -52,4 +54,181 @@ func TestAutoHeld(t *testing.T) {
 			t.Errorf("%s: held is %v, want %v", c.name, held, c.held)
 		}
 	}
+}
+
+// A dashboard of one repository in a folder of the test's, with a snapshot
+// in which nothing needs dana-o, who is signed in.
+func autoDashboard(t *testing.T, settle time.Duration) (*dashboard, *Snapshot) {
+	t.Helper()
+	signedInAs(t, "dana-o")
+	// Stands in for claude: it exits at once and saves nothing.
+	agent, err := exec.LookPath("true")
+	if err != nil {
+		t.Skip("no true to stand in for the agent")
+	}
+	store := &Store{dir: t.TempDir()}
+	snapshot := &Snapshot{
+		Repo: "acme/billing", GeneratedAt: "2026-03-02T10:00:00Z", Viewer: Viewer{Login: "dana-o"}, Branches: Branches{Default: "main"},
+		OpenPRs: []PR{{Number: 2, Title: "Retry failed exports", Author: "priya-n", Base: "main", Head: "retry"}},
+	}
+	if err := store.saveSnapshot(snapshot); err != nil {
+		t.Fatal(err)
+	}
+	d := &dashboard{repo: Repo{Owner: "acme", Name: "billing"}, store: store, auto: &autoBriefing{agent: agent, settle: settle}}
+	t.Cleanup(func() { waitForBriefing(t, d) })
+	return d, snapshot
+}
+
+// waitForBriefing waits for a briefing run that was started to end.
+func waitForBriefing(t *testing.T, d *dashboard) {
+	t.Helper()
+	for range 500 {
+		d.mu.Lock()
+		running := d.briefing
+		d.mu.Unlock()
+		if !running {
+			return
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
+	t.Fatal("the briefing run did not end")
+}
+
+// asksReview makes the snapshot ask dana-o for a review, which alone is
+// enough for a new briefing.
+func asksReview(t *testing.T, d *dashboard, snapshot *Snapshot) {
+	t.Helper()
+	snapshot.OpenPRs[0].Requested = []string{"dana-o"}
+	if err := d.store.saveSnapshot(snapshot); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestMovedBy(t *testing.T) {
+	ctx := context.Background()
+
+	t.Run("with no briefing, one is due", func(t *testing.T) {
+		d, _ := autoDashboard(t, 0)
+		if score, why := d.movedBy(ctx); score < driftThreshold || len(why) != 1 {
+			t.Errorf("weighs %d for %v, want the threshold for having none", score, why)
+		}
+	})
+
+	t.Run("a briefing with no facts is taken to be current", func(t *testing.T) {
+		d, snapshot := autoDashboard(t, 0)
+		put(t, d.store, "briefing.json", storedBriefing{WrittenAt: "2026-03-02T09:00:00Z", Viewer: "dana-o"})
+		if score, _ := d.movedBy(ctx); score != 0 {
+			t.Errorf("weighs %d, want 0", score)
+		}
+		if saved := readBriefed(d.store, briefedFile); saved == nil || saved.Briefing != "2026-03-02T09:00:00Z" {
+			t.Fatalf("facts saved are %+v, want the snapshot's, for that briefing", saved)
+		}
+		asksReview(t, d, snapshot)
+		if score, _ := d.movedBy(ctx); score < driftThreshold {
+			t.Errorf("after a review is asked it weighs %d, want at least %d", score, driftThreshold)
+		}
+	})
+
+	t.Run("facts of an older briefing are not compared with", func(t *testing.T) {
+		d, snapshot := autoDashboard(t, 0)
+		put(t, d.store, "briefing.json", storedBriefing{WrittenAt: "2026-03-02T09:00:00Z", Viewer: "dana-o"})
+		if err := saveBriefed(d.store, briefedFile, "2026-03-01T09:00:00Z", "dana-o", facts{}); err != nil {
+			t.Fatal(err)
+		}
+		asksReview(t, d, snapshot)
+		if score, _ := d.movedBy(ctx); score != 0 {
+			t.Errorf("weighs %d, want 0: the briefing written since saved no facts", score)
+		}
+	})
+}
+
+func TestAutomaticBriefing(t *testing.T) {
+	ctx := context.Background()
+	briefed := func(t *testing.T, d *dashboard) {
+		t.Helper()
+		put(t, d.store, "briefing.json", storedBriefing{WrittenAt: "2026-03-02T09:00:00Z", Viewer: "dana-o"})
+		if score, _ := d.movedBy(ctx); score != 0 {
+			t.Fatalf("a briefing just written weighs %d", score)
+		}
+	}
+	started := func(d *dashboard) int {
+		times, _ := d.auto.begun(time.Now())
+		return len(times)
+	}
+
+	t.Run("starts once it is due, has held and is in view", func(t *testing.T) {
+		d, snapshot := autoDashboard(t, time.Millisecond)
+		briefed(t, d)
+		asksReview(t, d, snapshot)
+		d.see(ctx)
+		d.collected(ctx)
+		if started(d) != 0 {
+			t.Fatal("started at the first collection that found it due")
+		}
+		time.Sleep(5 * time.Millisecond)
+		d.collected(ctx)
+		if started(d) != 1 {
+			t.Fatalf("%d started at the second, want 1", started(d))
+		}
+		waitForBriefing(t, d)
+		d.mu.Lock()
+		auto, failed := d.briefAuto, d.briefErr
+		d.mu.Unlock()
+		if !auto || failed == "" {
+			t.Errorf("the stand-in saves nothing: want an automatic run that failed, got auto %v, error %q", auto, failed)
+		}
+		// It failed, and is as due as before. The cooldown holds the next.
+		d.collected(ctx)
+		if started(d) != 1 {
+			t.Errorf("%d started, want the cooldown to hold the second", started(d))
+		}
+	})
+
+	t.Run("waits for a page in view", func(t *testing.T) {
+		d, snapshot := autoDashboard(t, 0)
+		briefed(t, d)
+		asksReview(t, d, snapshot)
+		d.collected(ctx)
+		if started(d) != 0 {
+			t.Fatal("started with no page in view")
+		}
+		d.see(ctx)
+		if started(d) != 1 {
+			t.Errorf("%d started when a page came into view, want 1", started(d))
+		}
+	})
+
+	t.Run("is no longer due when the change goes away", func(t *testing.T) {
+		d, snapshot := autoDashboard(t, time.Hour)
+		briefed(t, d)
+		asksReview(t, d, snapshot)
+		d.collected(ctx)
+		if d.due.since.IsZero() {
+			t.Fatal("not due after a review was asked")
+		}
+		snapshot.OpenPRs[0].Requested = nil
+		if err := d.store.saveSnapshot(snapshot); err != nil {
+			t.Fatal(err)
+		}
+		d.collected(ctx)
+		if !d.due.since.IsZero() {
+			t.Error("still due after the review was no longer asked")
+		}
+	})
+
+	t.Run("does not start when a briefing was written since the collection", func(t *testing.T) {
+		d, snapshot := autoDashboard(t, 0)
+		briefed(t, d)
+		asksReview(t, d, snapshot)
+		d.collected(ctx)
+		// Someone's own agent writes one, with the facts as they now are.
+		put(t, d.store, "briefing.json", storedBriefing{WrittenAt: "2026-03-02T10:05:00Z", Viewer: "dana-o"})
+		if err := saveBriefed(d.store, briefedFile, "2026-03-02T10:05:00Z", "dana-o", briefingFacts(d.store, snapshot)); err != nil {
+			t.Fatal(err)
+		}
+		d.see(ctx)
+		if started(d) != 0 || !d.due.since.IsZero() {
+			t.Errorf("%d started and due since %v, want none and not due", started(d), d.due.since)
+		}
+	})
 }
