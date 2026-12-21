@@ -340,7 +340,7 @@ func runMCP(process context.Context, repoFlag string) error {
 		if from == nil || from.Repo != snapshot.Repo || from.Viewer.Login != snapshot.Viewer.Login {
 			from = snapshot
 		}
-		now := repoFacts(from, buildDigest(from, store.read("state.json", "{}")))
+		now := briefingFacts(store, from)
 		// The briefing is saved either way. Without its facts the dashboard
 		// takes it to be current when it next looks (see movedBy).
 		if err := saveBriefed(store, briefedFile, stored.WrittenAt, stored.Viewer, now); err != nil {

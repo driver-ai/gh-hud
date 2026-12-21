@@ -341,7 +341,7 @@ func runAllMCP(process context.Context) error {
 		if from == nil || from.Viewer.Login != snapshot.Viewer.Login {
 			from = snapshot
 		}
-		now := allFacts(from, buildAllDigest(from, folderMarks(), time.Now()))
+		now := allBriefingFacts(from)
 		// The briefing is saved either way (see runMCP).
 		if err := saveBriefed(root, allBriefedFile, stored.WrittenAt, stored.Viewer, now); err != nil {
 			fmt.Fprintln(os.Stderr, "gh hud: cannot save what the briefing was written from:", err)

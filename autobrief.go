@@ -81,7 +81,7 @@ func (d *dashboard) movedBy(ctx context.Context) (int, []string) {
 		if snapshot == nil || snapshot.PRsAsOf == "" || snapshot.NotificationsAsOf == "" {
 			return 0, nil
 		}
-		now, viewer = allFacts(snapshot, buildAllDigest(snapshot, folderMarks(), time.Now())), snapshot.Viewer.Login
+		now, viewer = allBriefingFacts(snapshot), snapshot.Viewer.Login
 		if briefing, _ := viewersAllBriefing(ctx); briefing != nil {
 			writtenAt = briefing.WrittenAt
 		}
@@ -91,7 +91,7 @@ func (d *dashboard) movedBy(ctx context.Context) (int, []string) {
 		if snapshot == nil {
 			return 0, nil
 		}
-		now, viewer = repoFacts(snapshot, buildDigest(snapshot, d.store.read("state.json", "{}"))), snapshot.Viewer.Login
+		now, viewer = briefingFacts(d.store, snapshot), snapshot.Viewer.Login
 		_, writtenAt = d.store.viewersBriefing(ctx)
 	}
 	if writtenAt == "" {

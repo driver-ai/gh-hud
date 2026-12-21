@@ -8,6 +8,7 @@ import (
 	"sort"
 	"strconv"
 	"strings"
+	"time"
 )
 
 // A briefing costs the viewer's Claude usage, so gh hud writes one itself
@@ -111,6 +112,18 @@ func repoFacts(snapshot *Snapshot, digest Digest) facts {
 		out["release"] = digest.Release.LatestTag
 	}
 	return out
+}
+
+// briefingFacts is what a repository's briefing is written from. The tool
+// that saves a briefing and the dashboard that compares with it later both
+// ask here, since only the same inputs on both sides compare as no change.
+func briefingFacts(store *Store, snapshot *Snapshot) facts {
+	return repoFacts(snapshot, buildDigest(snapshot, store.read("state.json", "{}")))
+}
+
+// allBriefingFacts is the same for the view of all repositories.
+func allBriefingFacts(snapshot *AllSnapshot) facts {
+	return allFacts(snapshot, buildAllDigest(snapshot, folderMarks(), time.Now()))
 }
 
 // allFacts are the facts of the view of all repositories. Its digest leaves
