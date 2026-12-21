@@ -337,13 +337,14 @@ func say(changes []change) (said []string, count, more int) {
 		}
 	}
 	mineMerged := map[string]bool{}
+	for _, change := range changes {
+		if kind, id, _ := strings.Cut(change.key, " "); kind == "mine" && change.gone && merged[id] {
+			mineMerged[id] = true
+		}
+	}
 	counted := map[string]int{}
 	for _, change := range changes {
-		kind, id, _ := strings.Cut(change.key, " ")
-		switch {
-		case kind == "mine" && change.gone && merged[id]:
-			mineMerged[id] = true
-		case kind == "notif" || kind == "open" || kind == "team" || (kind == "merged" && !mineMerged[id]):
+		if kind, id, _ := strings.Cut(change.key, " "); kind == "notif" || kind == "open" || kind == "team" || (kind == "merged" && !mineMerged[id]) {
 			counted[kind]++
 		}
 	}
