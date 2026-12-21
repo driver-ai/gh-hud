@@ -170,6 +170,17 @@ func (d *dashboard) movedBy(ctx context.Context) (int, []string) {
 		now, viewer = briefingFacts(d.store, snapshot), snapshot.Viewer.Login
 		_, writtenAt = d.store.viewersBriefing(ctx)
 	}
+	// A briefing written since the last look, by whoever, shows they can be
+	// written again: the wait that failures lengthened starts over.
+	d.mu.Lock()
+	newer := d.wrote != "" && writtenAt != "" && writtenAt != d.wrote
+	if writtenAt != "" {
+		d.wrote = writtenAt
+	}
+	d.mu.Unlock()
+	if newer && d.auto != nil {
+		d.auto.ended(nil)
+	}
 	if writtenAt == "" {
 		return driftThreshold, []string{"no briefing yet"}
 	}

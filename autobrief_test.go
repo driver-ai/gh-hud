@@ -2,6 +2,7 @@ package main
 
 import (
 	"context"
+	"errors"
 	"os/exec"
 	"testing"
 	"time"
@@ -126,6 +127,22 @@ func TestMovedBy(t *testing.T) {
 		asksReview(t, d, snapshot)
 		if score, _ := d.movedBy(ctx); score < driftThreshold {
 			t.Errorf("after a review is asked it weighs %d, want at least %d", score, driftThreshold)
+		}
+	})
+
+	t.Run("a briefing written by anyone ends the longer wait after failures", func(t *testing.T) {
+		d, _ := autoDashboard(t, 0)
+		put(t, d.store, "briefing.json", storedBriefing{WrittenAt: "2026-03-02T09:00:00Z", Viewer: "dana-o"})
+		d.movedBy(ctx)
+		d.auto.ended(errors.New("signed out"))
+		d.movedBy(ctx)
+		if _, wait := d.auto.begun(time.Now()); wait != 2*autoCooldown {
+			t.Fatalf("after a failure and no new briefing the wait is %s, want %s", wait, 2*autoCooldown)
+		}
+		put(t, d.store, "briefing.json", storedBriefing{WrittenAt: "2026-03-02T11:00:00Z", Viewer: "dana-o"})
+		d.movedBy(ctx)
+		if _, wait := d.auto.begun(time.Now()); wait != autoCooldown {
+			t.Errorf("after a new briefing the wait is %s, want %s", wait, autoCooldown)
 		}
 	})
 

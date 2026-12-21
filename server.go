@@ -157,6 +157,8 @@ type dashboard struct {
 	due dueFor
 	// seen is when a page last said it has the dashboard in view.
 	seen time.Time
+	// wrote is the writtenAt of the briefing it last found.
+	wrote string
 }
 
 // opening is a dashboard being opened. However many requests ask for it at
