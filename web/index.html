@@ -3142,9 +3142,12 @@ async function poll() {
   if (S.generatedAt && showing() !== shown) await load();
   else if (phase() !== before) render();
   // A collection lands in parts over a few seconds. A briefing takes minutes, so it is asked after less often.
-  if (S.syncing) setTimeout(poll, FOLLOW);
-  else if (S.briefing) setTimeout(poll, 2000);
+  // One timer at most: a poll from the interval or from coming back to the tab would otherwise start a second run of these beside the first.
+  clearTimeout(following);
+  if (S.syncing) following = setTimeout(poll, FOLLOW);
+  else if (S.briefing) following = setTimeout(poll, 2000);
 }
+let following;
 setInterval(poll, IDLE);
 // A hidden tab's timers run late. Coming back to it asks at once, so what changed meanwhile shows without a wait.
 document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') poll(); });
