@@ -147,7 +147,7 @@ func autoHeld(now time.Time, due dueFor, settle time.Duration, seen time.Time, s
 // briefing was written from, and the heaviest changes. With no briefing for
 // the account signed in, that is the whole threshold.
 func (d *dashboard) movedBy(ctx context.Context) (int, []string) {
-	then, now, briefing := d.sinceBriefing(ctx)
+	then, now, briefing := d.sinceBriefing(ctx, true)
 	switch {
 	case now == nil:
 		return 0, nil
@@ -175,9 +175,13 @@ type driftView struct {
 const farDrift = 2 * driftThreshold
 
 // aged is what changed since the dashboard's briefing was written, or nil
-// when nothing did or there is no briefing to compare with.
+// when nothing did or there is no briefing to compare with. A page's poll
+// asks, so it only reads: a briefing with no facts beside it is given them
+// after the next collection, not here, where a poll that lands between the
+// agent saving a briefing and saving its facts would put the snapshot's in
+// their place.
 func (d *dashboard) aged(ctx context.Context) *driftView {
-	then, now, briefing := d.sinceBriefing(ctx)
+	then, now, briefing := d.sinceBriefing(ctx, false)
 	if now == nil || !briefing {
 		return nil
 	}
@@ -198,8 +202,8 @@ func (d *dashboard) aged(ctx context.Context) *driftView {
 // the facts of its snapshot now. now is nil when there is no whole snapshot,
 // and briefing false when the account signed in has no briefing. A briefing
 // with no facts saved beside it, as one written by an older gh hud, is taken
-// to be current: the snapshot's facts become its own.
-func (d *dashboard) sinceBriefing(ctx context.Context) (then, now facts, briefing bool) {
+// to be current, and with seed the snapshot's facts become its own.
+func (d *dashboard) sinceBriefing(ctx context.Context, seed bool) (then, now facts, briefing bool) {
 	var viewer, writtenAt string
 	store, name := d.store, briefedFile
 	if d.all {
@@ -236,6 +240,9 @@ func (d *dashboard) sinceBriefing(ctx context.Context) (then, now facts, briefin
 	}
 	saved := readBriefed(store, name)
 	if saved == nil || saved.Briefing != writtenAt || saved.Viewer != viewer {
+		if !seed {
+			return now, now, true
+		}
 		if err := saveBriefed(store, name, writtenAt, viewer, now); err != nil {
 			fmt.Fprintln(os.Stderr, d.name()+": cannot save what the briefing was written from:", err)
 		}
@@ -245,12 +252,14 @@ func (d *dashboard) sinceBriefing(ctx context.Context) (then, now facts, briefin
 }
 
 // collected is called after each collection that worked: it notes how long
-// collections have found a briefing due.
+// collections have found a briefing due. A briefing with no facts beside it
+// is given the snapshot's here whether or not the dashboard starts briefings
+// itself, since the page tells what changed since either way.
 func (d *dashboard) collected(ctx context.Context) {
+	score, _ := d.movedBy(ctx)
 	if d.auto == nil {
 		return
 	}
-	score, _ := d.movedBy(ctx)
 	d.mu.Lock()
 	switch now := time.Now(); {
 	case score < driftThreshold:

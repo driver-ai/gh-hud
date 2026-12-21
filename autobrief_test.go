@@ -171,6 +171,10 @@ func TestAged(t *testing.T) {
 	if view := d.aged(ctx); view != nil {
 		t.Fatalf("a briefing just written tells of %+v, want nothing", view)
 	}
+	if saved := readBriefed(d.store, briefedFile); saved != nil {
+		t.Fatalf("asking what changed saved facts %+v, want that left to a collection", saved)
+	}
+	d.collected(ctx)
 	asksReview(t, d, snapshot)
 	view := d.aged(ctx)
 	if view == nil || view.Count != 1 || !view.Due || view.Far || len(view.Changes) != 1 || view.Changes[0] != "your review asked on #2" {
