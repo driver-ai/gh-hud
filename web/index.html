@@ -1556,8 +1556,8 @@ function briefLines(headline, points, { note = '', held = '', agent = true } = {
       ${note}
       ${points.length ? `<ul class="points">${points.map((point) => { const stale = pointStale(point); return `<li class="${stale ? 'stale' : ''}"><span class="glyph">${stale ? stateMark('', ['merge', 'Merged since your agent wrote this line. Update the briefing for a fresh reading.', 'merged']) : pointMark(point)}</span><span class="said">${withFaces(linkify(point))}</span></li>`; }).join('')}</ul>` : ''}
       ${agent ? `<div class="prov-row" role="status">
-        ${S.canBrief ? `<button type="button" class="btn ${points.some(pointStale) ? 'primary' : ''}" ${act('brief')} ${S.briefing || lost ? 'disabled' : ''} data-tip="Runs Claude Code to read this page's collection and rewrite the lines marked with a spark. It takes a minute or two and counts toward your Claude usage.">${S.briefing ? '<span class="spin"></span>Writing briefing…' : 'Update briefing'}</button>` : ''}
-        <p class="prov">${spark()}<span>${wrote}${S.briefingError && !S.briefing ? ` <span data-tip="${esc(S.briefingError)}">The last update failed.</span>` : ''}</span></p>
+        ${S.canBrief ? `<button type="button" class="btn ${points.some(pointStale) ? 'primary' : ''}" ${act('brief')} ${S.briefing || lost ? 'disabled' : ''} data-tip="${S.briefing && S.briefingAuto ? 'gh hud started this itself, because enough has changed since the last briefing (--auto-briefing). It takes a minute or two and counts toward your Claude usage.' : 'Runs Claude Code to read this page\'s collection and rewrite the lines marked with a spark. It takes a minute or two and counts toward your Claude usage.'}">${S.briefing ? '<span class="spin"></span>Writing briefing…' : 'Update briefing'}</button>` : ''}
+        <p class="prov">${spark()}<span>${wrote}${S.briefingError && !S.briefing ? ` <span data-tip="${esc(S.briefingError)}${S.briefingAuto ? ' (gh hud started this one itself, with --auto-briefing, and will wait longer before the next. Update briefing tries again now.)' : ''}">The last ${S.briefingAuto ? 'automatic ' : ''}update failed.</span>` : ''}</span></p>
       </div>` : ''}`;
 }
 
@@ -2532,7 +2532,7 @@ const ACTIONS = {
   owner(arg) { state.owner = arg; store.set('owner', arg); deriveAll(); },
   doneall(arg) { clearNotifs(X.notifs[arg].filter((n) => !notifDone(n)), false); },
   // Ask gh hud to run the agent, and follow it until the briefing is saved or it fails.
-  brief() { S.briefing = true; S.briefingError = ''; send('POST', 'api/briefing'); setTimeout(poll, 2000); },
+  brief() { S.briefing = true; S.briefingAuto = false; S.briefingError = ''; send('POST', 'api/briefing'); setTimeout(poll, 2000); },
   snooze(arg) { const until = new Date(); until.setDate(until.getDate() + 1); until.setHours(8, 0, 0, 0); clear([[arg, { s: 'snooze', until: until.getTime() }]], 'Snoozed until 8am tomorrow.'); },
   restore(arg) { setMarks([[arg, null]]); },
   undo() {
@@ -3129,7 +3129,7 @@ async function load() {
 // when a collection or a briefing run starts or ends. Otherwise leave the page alone.
 async function poll() {
   if (!shown) return;
-  const phase = () => `${S.syncing}|${S.error}|${S.briefing}|${S.briefingError}`;
+  const phase = () => `${S.syncing}|${S.error}|${S.briefing}|${S.briefingAuto}|${S.briefingError}`;
   const before = phase();
   try { S = await status(); } catch (error) {
     if (error.notOpen) return offerToOpen();

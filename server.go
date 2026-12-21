@@ -138,6 +138,9 @@ type dashboard struct {
 	lastErr  string
 	briefing bool
 	briefErr string
+	// briefAuto says the briefing being written, or the one that last
+	// failed, was started by the dashboard and not by a click.
+	briefAuto bool
 	// walks are the walkthroughs asked for in this process, by pull request.
 	walks map[int]*walk
 	// again asks for one more collection once the one running ends.
@@ -181,9 +184,11 @@ type statusView struct {
 	CanBrief      bool   `json:"canBrief"`
 	Briefing      bool   `json:"briefing"`
 	BriefingError string `json:"briefingError"`
-	ReadOnly      bool   `json:"readOnly"`
-	Page          string `json:"page"`
-	Dev           bool   `json:"dev"`
+	// BriefingAuto says nobody clicked for the briefing those two are about.
+	BriefingAuto bool   `json:"briefingAuto"`
+	ReadOnly     bool   `json:"readOnly"`
+	Page         string `json:"page"`
+	Dev          bool   `json:"dev"`
 }
 
 // status is what a page polls. The view of all repositories has no
@@ -192,7 +197,7 @@ func (s *server) status(ctx context.Context, d *dashboard) statusView {
 	view := statusView{ReadOnly: s.readOnly, CanBrief: s.agent != "", Page: s.page.version(), Dev: s.page.file != ""}
 	d.mu.Lock()
 	view.Syncing, view.Progress, view.Error = d.syncing, d.progress, d.lastErr
-	view.Briefing, view.BriefingError = d.briefing, d.briefErr
+	view.Briefing, view.BriefingError, view.BriefingAuto = d.briefing, d.briefErr, d.briefAuto
 	d.mu.Unlock()
 	view.GeneratedAt, view.Revision = d.made(ctx)
 	if !d.all {
@@ -336,14 +341,15 @@ func (s *server) add(ctx context.Context, slug string) (*dashboard, error) {
 // writing one. It takes a minute or two of the viewer's Claude usage, so a
 // click starts it, and with --auto-briefing the dashboard itself, when
 // enough has changed and someone is looking (see autobrief.go). It says
-// whether this call started one. done, when not nil, is told how it ended.
-func (d *dashboard) writeBriefing(ctx context.Context, agent, model string, done func(error)) bool {
+// whether this call started one. auto is for one nobody clicked for, which
+// the page says, and done, when not nil, is told how it ended.
+func (d *dashboard) writeBriefing(ctx context.Context, agent, model string, auto bool, done func(error)) bool {
 	d.mu.Lock()
 	if d.briefing {
 		d.mu.Unlock()
 		return false
 	}
-	d.briefing, d.briefErr = true, ""
+	d.briefing, d.briefErr, d.briefAuto = true, "", auto
 	d.mu.Unlock()
 
 	go func() {
@@ -903,7 +909,7 @@ func (s *server) routes(ctx context.Context) http.Handler {
 			http.Error(w, "claude is not installed", http.StatusNotImplemented)
 			return
 		}
-		s.view(ctx).writeBriefing(ctx, s.agent, s.model, s.auto.clicked())
+		s.view(ctx).writeBriefing(ctx, s.agent, s.model, false, s.auto.clicked())
 		w.WriteHeader(http.StatusAccepted)
 	}))
 	// Thread ids are GitHub's own, not a repository's, so Done works the same here.
@@ -973,7 +979,7 @@ func (s *server) routes(ctx context.Context) http.Handler {
 			http.Error(w, "claude is not installed", http.StatusNotImplemented)
 			return
 		}
-		d.writeBriefing(ctx, s.agent, s.model, s.auto.clicked())
+		d.writeBriefing(ctx, s.agent, s.model, false, s.auto.clicked())
 		w.WriteHeader(http.StatusAccepted)
 	})))
 	mux.HandleFunc("POST /{owner}/{name}/api/done", s.guard(s.of(s.clearThreads)))
