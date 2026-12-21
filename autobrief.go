@@ -74,7 +74,8 @@ func autoHold(now time.Time, due, confirm int, seen time.Time, started []time.Ti
 // current: the snapshot's facts become its own.
 func (d *dashboard) movedBy(ctx context.Context) (int, []string) {
 	var now facts
-	var viewer, writtenAt, dir, name string
+	var viewer, writtenAt string
+	store, name := d.store, briefedFile
 	if d.all {
 		snapshot, _ := viewersAll(ctx)
 		if snapshot == nil || snapshot.PRsAsOf == "" || snapshot.NotificationsAsOf == "" {
@@ -84,7 +85,7 @@ func (d *dashboard) movedBy(ctx context.Context) (int, []string) {
 		if briefing, _ := viewersAllBriefing(ctx); briefing != nil {
 			writtenAt = briefing.WrittenAt
 		}
-		dir, name = rootDir(), allBriefedFile
+		store, name = &Store{dir: rootDir()}, allBriefedFile
 	} else {
 		snapshot, _ := d.store.viewersSnapshot(ctx)
 		if snapshot == nil {
@@ -92,14 +93,13 @@ func (d *dashboard) movedBy(ctx context.Context) (int, []string) {
 		}
 		now, viewer = repoFacts(snapshot, buildDigest(snapshot, d.store.read("state.json", "{}"))), snapshot.Viewer.Login
 		_, writtenAt = d.store.viewersBriefing(ctx)
-		dir, name = d.store.dir, briefedFile
 	}
 	if writtenAt == "" {
 		return driftThreshold, []string{"no briefing yet"}
 	}
-	saved := readBriefed(dir, name)
+	saved := readBriefed(store, name)
 	if saved == nil || saved.Briefing != writtenAt || saved.Viewer != viewer {
-		if err := saveBriefed(dir, name, writtenAt, viewer, now); err != nil {
+		if err := saveBriefed(store, name, writtenAt, viewer, now); err != nil {
 			fmt.Fprintln(os.Stderr, d.name()+": cannot save what the briefing was written from:", err)
 		}
 		return 0, nil

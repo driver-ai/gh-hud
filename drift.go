@@ -281,10 +281,10 @@ func drift(then, now facts) (int, []string) {
 	return total, heaviest
 }
 
-// readBriefed is the facts saved in dir under name, or nil when there are
-// none this version can compare.
-func readBriefed(dir, name string) *briefed {
-	raw, err := os.ReadFile((&Store{dir: dir}).path(name))
+// readBriefed is the facts saved in the store under name, or nil when there
+// are none this version can compare.
+func readBriefed(store *Store, name string) *briefed {
+	raw, err := os.ReadFile(store.path(name))
 	if err != nil {
 		return nil
 	}
@@ -296,10 +296,10 @@ func readBriefed(dir, name string) *briefed {
 }
 
 // saveBriefed keeps the facts beside the briefing written at writtenAt.
-func saveBriefed(dir, name, writtenAt, viewer string, now facts) error {
+func saveBriefed(store *Store, name, writtenAt, viewer string, now facts) error {
 	raw, err := json.Marshal(briefed{Version: factsVersion, Briefing: writtenAt, Viewer: viewer, Facts: now})
 	if err != nil {
 		return err
 	}
-	return (&Store{dir: dir}).write(name, raw)
+	return store.write(name, raw)
 }
