@@ -152,8 +152,8 @@ type dashboard struct {
 	auto *autoBriefing
 	// deciding is held while it decides, so two pages asking at once start one.
 	deciding sync.Mutex
-	// due is how many collections in a row found a briefing due.
-	due int
+	// due is how long collections have found a briefing due.
+	due dueFor
 	// seen is when a page last said it has the dashboard in view.
 	seen time.Time
 	// started is when the automatic briefings of the last day began.
@@ -1030,10 +1030,7 @@ func serve(ctx context.Context, repo Repo, store *Store, options serveOptions) e
 			listener.Close()
 			return fmt.Errorf("--auto-briefing runs Claude Code, and claude is not installed")
 		}
-		s.auto = &autoBriefing{agent: s.agent, model: options.model, confirm: 2}
-		if options.every <= 0 {
-			s.auto.confirm = 1
-		}
+		s.auto = &autoBriefing{agent: s.agent, model: options.model, settle: max(options.every, 0) / 2}
 		s.all.auto = s.auto
 	}
 	url := "http://" + s.host + "/"

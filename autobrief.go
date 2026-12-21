@@ -14,8 +14,8 @@ import (
 //
 //   - what the briefing was written from has moved past driftThreshold
 //     (see drift.go);
-//   - the next collection found the same, so a check that fails and passes
-//     again on a second try starts nothing;
+//   - a collection some time later found the same, so a check that fails
+//     and passes again on a second try starts nothing;
 //   - a page showing the dashboard is in view. Changes that add up while
 //     nobody looks cost one briefing when someone does, not one each time;
 //   - the last automatic one, finished or failed, started more than
@@ -24,9 +24,12 @@ import (
 // autoBriefing is what a dashboard needs to start a briefing by itself.
 type autoBriefing struct {
 	agent, model string
-	// confirm is how many collections in a row must find a briefing due: two,
-	// or one when the dashboard does not collect on a timer.
-	confirm int
+	// settle is how long a briefing must have stayed due, from the first
+	// collection that found it so to the latest: half the time between
+	// collections, which the next one on the timer is past and one started
+	// right after by Refresh, a reload or a closed pull request is not. It
+	// is 0 when the dashboard does not collect on a timer.
+	settle time.Duration
 }
 
 const (
@@ -48,23 +51,25 @@ func withinDay(times []time.Time, now time.Time) []time.Time {
 	return kept
 }
 
-// autoHold says what keeps an automatic briefing from starting now, or ""
-// when nothing does. due is how many collections in a row found one due,
-// seen when a page last had the dashboard in view, and started when the
-// automatic briefings so far began.
-func autoHold(now time.Time, due, confirm int, seen time.Time, started []time.Time) string {
+// dueFor is the run of collections that found a briefing due: when the
+// first of them ended and when the latest did. Both are zero when the last
+// collection found none due.
+type dueFor struct{ since, latest time.Time }
+
+// autoHeld says something keeps an automatic briefing from starting now:
+// it has not stayed due for settle, no page has had the dashboard in view
+// since seen, the last of started is too recent, or there were enough today.
+func autoHeld(now time.Time, due dueFor, settle time.Duration, seen time.Time, started []time.Time) bool {
 	started = withinDay(started, now)
 	switch {
-	case due < confirm:
-		return "not enough has changed"
+	case due.since.IsZero() || due.latest.Sub(due.since) < settle:
 	case now.Sub(seen) >= presentWindow:
-		return "no page has it in view"
 	case len(started) > 0 && now.Sub(started[len(started)-1]) < autoCooldown:
-		return "the last one is too recent"
 	case len(started) >= autoDaily:
-		return "enough for one day"
+	default:
+		return false
 	}
-	return ""
+	return true
 }
 
 // movedBy is how far the dashboard's snapshot has moved from what its
@@ -107,18 +112,21 @@ func (d *dashboard) movedBy(ctx context.Context) (int, []string) {
 	return drift(saved.Facts, now)
 }
 
-// collected is called after each collection that worked: it counts the
-// collections in a row that found a briefing due.
+// collected is called after each collection that worked: it notes how long
+// collections have found a briefing due.
 func (d *dashboard) collected(ctx context.Context) {
 	if d.auto == nil {
 		return
 	}
 	score, _ := d.movedBy(ctx)
 	d.mu.Lock()
-	if score >= driftThreshold {
-		d.due++
-	} else {
-		d.due = 0
+	switch now := time.Now(); {
+	case score < driftThreshold:
+		d.due = dueFor{}
+	case d.due.since.IsZero():
+		d.due = dueFor{since: now, latest: now}
+	default:
+		d.due.latest = now
 	}
 	d.mu.Unlock()
 	d.maybeBrief(ctx)
@@ -143,7 +151,7 @@ func (d *dashboard) maybeBrief(ctx context.Context) {
 	defer d.deciding.Unlock()
 	now := time.Now()
 	d.mu.Lock()
-	held := d.briefing || autoHold(now, d.due, d.auto.confirm, d.seen, d.started) != ""
+	held := d.briefing || autoHeld(now, d.due, d.auto.settle, d.seen, d.started)
 	d.mu.Unlock()
 	if held {
 		return
@@ -151,7 +159,7 @@ func (d *dashboard) maybeBrief(ctx context.Context) {
 	score, why := d.movedBy(ctx)
 	d.mu.Lock()
 	if score < driftThreshold {
-		d.due = 0
+		d.due = dueFor{}
 		d.mu.Unlock()
 		return
 	}

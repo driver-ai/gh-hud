@@ -111,7 +111,7 @@ With [Claude Code](https://claude.com/claude-code) installed, the briefing at th
 `gh hud --auto-briefing` lets the dashboard start that run itself. It is off unless you ask for it, and it is held back so that it does not spend your usage on a briefing nobody reads:
 
 - **Enough has changed.** Each briefing is saved with the facts it was written from (`briefed.json`). After every collection the new facts are compared with them and each difference is weighed. A review asked of you, a new failing check or conflict on your pull request, changes requested, or new activity on a notification is enough alone. Someone else's pull request opening or merging counts a tenth of that. A collection that changed nothing starts nothing.
-- **It held for a second collection**, so a check that fails and then passes on another try does not count.
+- **It held.** A later collection must find the same, at least half of `--every` after the first that did (two and a half minutes by default). A check that fails and passes on another try does not count, and pressing Refresh does not hurry it.
 - **The page is in view.** What adds up while the tab is hidden waits, and costs one run when you come back.
 - **Not too often.** At most one automatic run every 30 minutes and 12 a day, failed ones included. Update briefing still works whenever you click it.
 
