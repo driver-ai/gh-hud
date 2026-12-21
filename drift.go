@@ -430,6 +430,9 @@ func say(changes []change) (said []string, count, more int) {
 			words = ref + " touches your files"
 		case "release":
 			words = "release " + change.is
+			if change.gone {
+				words = "the latest release is gone"
+			}
 		}
 		add(1, words)
 	}

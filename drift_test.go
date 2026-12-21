@@ -161,6 +161,17 @@ func TestSay(t *testing.T) {
 		}
 	})
 
+	t.Run("a release that is gone is not named", func(t *testing.T) {
+		said, _, _ := say(changesSince(facts{"release": "v1.4.0"}, facts{}))
+		if len(said) != 1 || said[0] != "the latest release is gone" {
+			t.Errorf("said %q, want that the latest release is gone", said)
+		}
+		said, _, _ = say(changesSince(facts{"release": "v1.4.0"}, facts{"release": "v1.5.0"}))
+		if len(said) != 1 || said[0] != "release v1.5.0" {
+			t.Errorf("said %q, want the new release named", said)
+		}
+	})
+
 	t.Run("across repositories a pull request is named in full", func(t *testing.T) {
 		said, _, _ := say(changesSince(facts{"mine acme/billing|pr:1": ""}, facts{"mine.conflicts acme/billing|pr:1": "", "mine acme/billing|pr:1": ""}))
 		if len(said) != 1 || said[0] != "acme/billing#1 has conflicts" {
