@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"os"
 	"sort"
 	"strings"
 	"sync"
@@ -340,8 +341,10 @@ func runMCP(process context.Context, repoFlag string) error {
 			from = snapshot
 		}
 		now := repoFacts(from, buildDigest(from, store.read("state.json", "{}")))
+		// The briefing is saved either way. Without its facts the dashboard
+		// takes it to be current when it next looks (see movedBy).
 		if err := saveBriefed(store.dir, briefedFile, stored.WrittenAt, stored.Viewer, now); err != nil {
-			return nil, briefingSaved{}, err
+			fmt.Fprintln(os.Stderr, "gh hud: cannot save what the briefing was written from:", err)
 		}
 		return nil, briefingSaved{Saved: true, Snapshot: snapshot.GeneratedAt, Path: store.path("briefing.json")}, nil
 	})
