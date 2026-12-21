@@ -153,8 +153,6 @@ type dashboard struct {
 	// auto is set when the dashboard may start a briefing itself (see
 	// autobrief.go), and the rest is what that goes by.
 	auto *autoBriefing
-	// deciding is held while it decides, so two pages asking at once start one.
-	deciding sync.Mutex
 	// due is how long collections have found a briefing due.
 	due dueFor
 	// seen is when a page last said it has the dashboard in view.

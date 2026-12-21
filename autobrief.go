@@ -38,6 +38,11 @@ type autoBriefing struct {
 	// is 0 when the dashboard does not collect on a timer.
 	settle time.Duration
 
+	// deciding is held while a dashboard decides whether to start one, so
+	// the limits it read still stand when it does. A dashboard that finds
+	// it held looks again at its next collection or status.
+	deciding sync.Mutex
+
 	mu sync.Mutex
 	// started is when the automatic briefings of the last day began, on any
 	// dashboard.
@@ -211,10 +216,10 @@ func (d *dashboard) see(ctx context.Context) {
 // again only then, since a briefing written since the last collection, by a
 // click or by an agent asked to, leaves nothing due.
 func (d *dashboard) maybeBrief(ctx context.Context) {
-	if d.auto == nil || !d.deciding.TryLock() {
+	if d.auto == nil || !d.auto.deciding.TryLock() {
 		return
 	}
-	defer d.deciding.Unlock()
+	defer d.auto.deciding.Unlock()
 	now := time.Now()
 	started, cooldown := d.auto.begun(now)
 	d.mu.Lock()
