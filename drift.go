@@ -348,11 +348,11 @@ func say(changes []change) (said []string, count, more int) {
 			counted[kind]++
 		}
 	}
-	plural := func(count int, one, many string) string {
-		if count == 1 {
+	plural := func(n int, one, many string) string {
+		if n == 1 {
 			return "1 " + one
 		}
-		return strconv.Itoa(count) + " " + many
+		return strconv.Itoa(n) + " " + many
 	}
 	add := func(covers int, words string) {
 		count += covers
@@ -365,23 +365,22 @@ func say(changes []change) (said []string, count, more int) {
 	for _, change := range changes {
 		kind, id, _ := strings.Cut(change.key, " ")
 		ref := refOf(id)
-		if count, many := counted[kind], kind == "notif" || kind == "open" || kind == "team" || kind == "merged"; many {
-			if kind == "merged" && mineMerged[id] {
-				continue
-			}
-			if count == 0 {
+		if kind == "notif" || kind == "open" || kind == "team" || kind == "merged" {
+			// Said once, where the first of its kind comes.
+			n := counted[kind]
+			if n == 0 || (kind == "merged" && mineMerged[id]) {
 				continue
 			}
 			counted[kind] = 0
 			switch kind {
 			case "notif":
-				add(count, plural(count, "notification about you", "notifications about you"))
+				add(n, plural(n, "notification about you", "notifications about you"))
 			case "open":
-				add(count, plural(count, "pull request opened or changed", "pull requests opened or changed"))
+				add(n, plural(n, "pull request opened or changed", "pull requests opened or changed"))
 			case "team":
-				add(count, plural(count, "change to what your team is asked to review", "changes to what your team is asked to review"))
+				add(n, plural(n, "change to what your team is asked to review", "changes to what your team is asked to review"))
 			case "merged":
-				add(count, plural(count, "pull request merged", "pull requests merged"))
+				add(n, plural(n, "pull request merged", "pull requests merged"))
 			}
 			continue
 		}
