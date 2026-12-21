@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"sort"
 	"strings"
+	"sync"
 	"time"
 	"unicode/utf8"
 
@@ -39,6 +40,25 @@ const (
 
 // maxDigestChars is the most Claude Code lets a tool ask for.
 const maxDigestChars = 500000
+
+// digested holds the snapshot a digest was last read from, for the tool
+// that saves a briefing in the same session.
+type digested[T any] struct {
+	mu   sync.Mutex
+	from *T
+}
+
+func (d *digested[T]) set(from *T) {
+	d.mu.Lock()
+	d.from = from
+	d.mu.Unlock()
+}
+
+func (d *digested[T]) get() *T {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	return d.from
+}
 
 type digestInput struct {
 	Refresh bool `json:"refresh,omitempty" jsonschema:"collect from GitHub again first, even if the snapshot is recent; takes up to a minute"`
@@ -234,6 +254,10 @@ func runMCP(process context.Context, repoFlag string) error {
 	}
 
 	server := mcp.NewServer(&mcp.Implementation{Name: "gh-hud", Version: version}, &mcp.ServerOptions{Instructions: mcpInstructions})
+	// The snapshot the agent last read a digest of, which is what its
+	// briefing is written from. The dashboard may collect again before the
+	// agent saves, and the briefing knows nothing of what that brought.
+	var read digested[Snapshot]
 
 	mcp.AddTool(server, &mcp.Tool{
 		Name: "hud_digest",
@@ -261,6 +285,7 @@ func runMCP(process context.Context, repoFlag string) error {
 				return nil, Digest{}, err
 			}
 		}
+		read.set(snapshot)
 		return nil, buildDigest(snapshot, store.read("state.json", "{}")), nil
 	})
 
@@ -310,7 +335,11 @@ func runMCP(process context.Context, repoFlag string) error {
 			return nil, briefingSaved{}, err
 		}
 		// What it was written from, for telling later how much has changed.
-		now := repoFacts(snapshot, buildDigest(snapshot, store.read("state.json", "{}")))
+		from := read.get()
+		if from == nil || from.Repo != snapshot.Repo || from.Viewer.Login != snapshot.Viewer.Login {
+			from = snapshot
+		}
+		now := repoFacts(from, buildDigest(from, store.read("state.json", "{}")))
 		if err := saveBriefed(store.dir, briefedFile, stored.WrittenAt, stored.Viewer, now); err != nil {
 			return nil, briefingSaved{}, err
 		}
