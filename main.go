@@ -98,6 +98,9 @@ func runCommand(args []string) error {
 		return err
 	}
 
+	if *auto && command != "" {
+		return fmt.Errorf("--auto-briefing goes with the dashboard, not with %s", command)
+	}
 	if *showVersion {
 		command = "version"
 	}
