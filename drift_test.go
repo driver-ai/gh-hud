@@ -1,0 +1,135 @@
+package main
+
+import (
+	"testing"
+	"time"
+)
+
+func TestDrift(t *testing.T) {
+	failing := func(names ...string) *Checks {
+		checks := &Checks{}
+		for _, name := range names {
+			checks.Failed = append(checks.Failed, FailedCheck{Name: name})
+		}
+		return checks
+	}
+	decision := func(value string) *string { return &value }
+	base := func() *Snapshot {
+		return &Snapshot{
+			Repo: "acme/billing", GeneratedAt: "2026-03-02T10:00:00Z", Viewer: Viewer{Login: "dana-o"},
+			Branches: Branches{Default: "main"},
+			OpenPRs: []PR{
+				{Number: 1, Title: "Round invoice totals", Author: "dana-o", Base: "main", Head: "rounding", CreatedAt: "2026-03-01T10:00:00Z", UpdatedAt: "2026-03-01T10:00:00Z"},
+				{Number: 2, Title: "Retry failed exports", Author: "priya-n", Base: "main", Head: "retry", CreatedAt: "2026-03-01T10:00:00Z", UpdatedAt: "2026-03-01T10:00:00Z"},
+			},
+			Notifications: []Notification{{ID: "7", Reason: "mention", UpdatedAt: "2026-03-01T09:00:00Z", Title: "Export times out"}},
+		}
+	}
+	factsOf := func(snapshot *Snapshot) facts { return repoFacts(snapshot, buildDigest(snapshot, []byte("{}"))) }
+
+	cases := []struct {
+		name   string
+		change func(*Snapshot)
+		due    bool
+	}{
+		{"nothing", func(*Snapshot) {}, false},
+		{"only time passing and checks still running", func(s *Snapshot) {
+			s.GeneratedAt = "2026-03-09T10:00:00Z"
+			s.OpenPRs[0].Checks = &Checks{Pending: 3}
+		}, false},
+		{"a review asked of the viewer", func(s *Snapshot) { s.OpenPRs[1].Requested = []string{"dana-o"} }, true},
+		{"the viewer's checks failing", func(s *Snapshot) { s.OpenPRs[0].Checks = failing("test") }, true},
+		{"changes requested of the viewer", func(s *Snapshot) { s.OpenPRs[0].ReviewDecision = decision("CHANGES_REQUESTED") }, true},
+		{"a conflict on the viewer's", func(s *Snapshot) { s.OpenPRs[0].Mergeable = "CONFLICTING" }, true},
+		{"a new notification", func(s *Snapshot) {
+			s.Notifications = append(s.Notifications, Notification{ID: "8", Reason: "review_requested", UpdatedAt: "2026-03-02T09:00:00Z"})
+		}, true},
+		{"new activity on a notification", func(s *Snapshot) { s.Notifications[0].UpdatedAt = "2026-03-02T09:30:00Z" }, true},
+		{"a notification only subscribed to", func(s *Snapshot) {
+			s.Notifications = append(s.Notifications, Notification{ID: "9", Reason: "subscribed", UpdatedAt: "2026-03-02T09:00:00Z"})
+		}, false},
+		{"someone else's failing", func(s *Snapshot) { s.OpenPRs[1].Checks = failing("test") }, false},
+		{"the viewer's approved", func(s *Snapshot) { s.OpenPRs[0].ReviewDecision = decision("APPROVED") }, false},
+		{"a few opened and merged by others", func(s *Snapshot) {
+			for number := 10; number < 14; number++ {
+				s.OpenPRs = append(s.OpenPRs, PR{Number: number, Title: "Tidy the importer", Author: "sam-k", Base: "main", Head: "tidy-" + itoa(number)})
+				s.MergedPRs = append(s.MergedPRs, PR{Number: number + 10, Title: "Tidy the exporter", Author: "sam-k", Base: "main", MergedAt: "2026-03-02T08:00:00Z"})
+			}
+		}, false},
+		{"many opened by others", func(s *Snapshot) {
+			for number := 10; number < 20; number++ {
+				s.OpenPRs = append(s.OpenPRs, PR{Number: number, Title: "Tidy the importer", Author: "sam-k", Base: "main", Head: "tidy-" + itoa(number)})
+			}
+		}, true},
+		{"dependency updates, however many", func(s *Snapshot) {
+			for number := 10; number < 40; number++ {
+				s.OpenPRs = append(s.OpenPRs, PR{Number: number, Title: "Bump a library", Author: "dependabot[bot]", Base: "main", Head: "bump-" + itoa(number)})
+			}
+		}, false},
+	}
+	then := factsOf(base())
+	for _, c := range cases {
+		snapshot := base()
+		c.change(snapshot)
+		score, _ := drift(then, factsOf(snapshot))
+		if due := score >= driftThreshold; due != c.due {
+			t.Errorf("%s: weighs %d, so due is %v, want %v", c.name, score, due, c.due)
+		}
+	}
+
+	t.Run("a failing check that goes on failing is not news again", func(t *testing.T) {
+		red := base()
+		red.OpenPRs[0].Checks = failing("lint", "test")
+		still := base()
+		still.OpenPRs[0].Checks = failing("test")
+		if score, _ := drift(factsOf(red), factsOf(still)); score >= driftThreshold {
+			t.Errorf("one of two failing checks passing weighs %d, want less than %d", score, driftThreshold)
+		}
+		other := base()
+		other.OpenPRs[0].Checks = failing("build")
+		if score, _ := drift(factsOf(red), factsOf(other)); score < driftThreshold {
+			t.Errorf("another check failing weighs %d, want at least %d", score, driftThreshold)
+		}
+	})
+
+	t.Run("a merged pull request of the viewer's does not count its parts too", func(t *testing.T) {
+		red := base()
+		red.OpenPRs[0].Checks = failing("test")
+		red.OpenPRs[0].Mergeable = "CONFLICTING"
+		merged := base()
+		merged.OpenPRs = merged.OpenPRs[1:]
+		score, why := drift(factsOf(red), factsOf(merged))
+		if score != 3 || len(why) != 1 || why[0] != "mine pr:1" {
+			t.Errorf("weighs %d for %v, want 3 for the pull request alone", score, why)
+		}
+	})
+}
+
+func TestAllDrift(t *testing.T) {
+	at := time.Date(2026, 3, 2, 10, 0, 0, 0, time.UTC)
+	base := func() *AllSnapshot {
+		snapshot := &AllSnapshot{GeneratedAt: "2026-03-02T10:00:00Z", Viewer: Viewer{Login: "dana-o"}}
+		own := AllPR{Repo: "acme/billing"}
+		own.PR = PR{Number: 1, Title: "Round invoice totals", Author: "dana-o", Base: "main", Head: "rounding", UpdatedAt: "2026-03-01T10:00:00Z"}
+		snapshot.PRs = []AllPR{own}
+		return snapshot
+	}
+	factsOf := func(snapshot *AllSnapshot) facts { return allFacts(snapshot, buildAllDigest(snapshot, nil, at)) }
+	asked := func(how string) *AllSnapshot {
+		snapshot := base()
+		other := AllPR{Repo: "acme/web", Asked: how}
+		other.PR = PR{Number: 5, Title: "Show totals in the header", Author: "priya-n", Base: "main", Head: "totals", UpdatedAt: "2026-03-02T09:00:00Z"}
+		snapshot.PRs = append(snapshot.PRs, other)
+		return snapshot
+	}
+	then := factsOf(base())
+	if score, _ := drift(then, factsOf(base())); score != 0 {
+		t.Errorf("the same snapshot weighs %d, want 0", score)
+	}
+	if score, _ := drift(then, factsOf(asked("you"))); score < driftThreshold {
+		t.Errorf("a review asked by name weighs %d, want at least %d", score, driftThreshold)
+	}
+	if score, _ := drift(then, factsOf(asked("team"))); score == 0 || score >= driftThreshold {
+		t.Errorf("a review asked of a team weighs %d, want some but less than %d", score, driftThreshold)
+	}
+}

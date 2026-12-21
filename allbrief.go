@@ -333,6 +333,11 @@ func runAllMCP(process context.Context) error {
 		if err := root.write(allBriefingFile, raw); err != nil {
 			return nil, briefingSaved{}, err
 		}
+		// What it was written from, for telling later how much has changed.
+		now := allFacts(snapshot, buildAllDigest(snapshot, folderMarks(), time.Now()))
+		if err := saveBriefed(root.dir, allBriefedFile, stored.WrittenAt, stored.Viewer, now); err != nil {
+			return nil, briefingSaved{}, err
+		}
 		return nil, briefingSaved{Saved: true, Snapshot: snapshot.GeneratedAt, Path: root.path(allBriefingFile)}, nil
 	})
 

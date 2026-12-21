@@ -309,6 +309,11 @@ func runMCP(process context.Context, repoFlag string) error {
 		if err := store.write("briefing.json", raw); err != nil {
 			return nil, briefingSaved{}, err
 		}
+		// What it was written from, for telling later how much has changed.
+		now := repoFacts(snapshot, buildDigest(snapshot, store.read("state.json", "{}")))
+		if err := saveBriefed(store.dir, briefedFile, stored.WrittenAt, stored.Viewer, now); err != nil {
+			return nil, briefingSaved{}, err
+		}
 		return nil, briefingSaved{Saved: true, Snapshot: snapshot.GeneratedAt, Path: store.path("briefing.json")}, nil
 	})
 
