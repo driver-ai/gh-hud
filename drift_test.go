@@ -1,6 +1,7 @@
 package main
 
 import (
+	"strings"
 	"testing"
 	"time"
 )
@@ -132,4 +133,38 @@ func TestAllDrift(t *testing.T) {
 	if score, _ := drift(then, factsOf(asked("team"))); score == 0 || score >= driftThreshold {
 		t.Errorf("a review asked of a team weighs %d, want some but less than %d", score, driftThreshold)
 	}
+}
+
+func TestSay(t *testing.T) {
+	t.Run("the heaviest are worded and the rest counted", func(t *testing.T) {
+		then := facts{"mine pr:1": "", "mine pr:4": "", "review pr:7": ""}
+		now := facts{
+			"mine pr:4": "", "mine.review pr:4": "APPROVED", "merged pr:1": "",
+			"review pr:9": "", "notif notif:a": "2026-03-02T10:00:00Z", "notif notif:b": "2026-03-02T10:05:00Z",
+			"open pr:12": "ab12", "merged pr:13": "",
+		}
+		said, count, more := say(changesSince(then, now))
+		want := []string{"2 notifications about you", "your review asked on #9", "#4 approved"}
+		if strings.Join(said, "; ") != strings.Join(want, "; ") {
+			t.Errorf("said %q, want %q", said, want)
+		}
+		// Left unsaid: #1 merged, the review no longer asked on #7, one opened, one merged.
+		if count != 8 || more != 4 {
+			t.Errorf("counts %d with %d unsaid, want 8 with 4", count, more)
+		}
+	})
+
+	t.Run("a pull request of the viewer's that merged is said once", func(t *testing.T) {
+		said, count, more := say(changesSince(facts{"mine pr:1": ""}, facts{"merged pr:1": ""}))
+		if len(said) != 1 || said[0] != "#1 merged" || count != 1 || more != 0 {
+			t.Errorf("said %q, counting %d with %d unsaid, want only that #1 merged", said, count, more)
+		}
+	})
+
+	t.Run("across repositories a pull request is named in full", func(t *testing.T) {
+		said, _, _ := say(changesSince(facts{"mine acme/billing|pr:1": ""}, facts{"mine.conflicts acme/billing|pr:1": "", "mine acme/billing|pr:1": ""}))
+		if len(said) != 1 || said[0] != "acme/billing#1 has conflicts" {
+			t.Errorf("said %q, want the conflict on acme/billing#1", said)
+		}
+	})
 }

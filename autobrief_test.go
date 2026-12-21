@@ -159,6 +159,32 @@ func TestMovedBy(t *testing.T) {
 	})
 }
 
+func TestAged(t *testing.T) {
+	ctx := context.Background()
+	d, snapshot := autoDashboard(t, 0)
+	// What changed is told without --auto-briefing too.
+	d.auto = nil
+	if view := d.aged(ctx); view != nil {
+		t.Fatalf("with no briefing it tells of %+v, want nothing", view)
+	}
+	put(t, d.store, "briefing.json", storedBriefing{WrittenAt: "2026-03-02T09:00:00Z", Viewer: "dana-o"})
+	if view := d.aged(ctx); view != nil {
+		t.Fatalf("a briefing just written tells of %+v, want nothing", view)
+	}
+	asksReview(t, d, snapshot)
+	view := d.aged(ctx)
+	if view == nil || view.Count != 1 || !view.Due || view.Far || len(view.Changes) != 1 || view.Changes[0] != "your review asked on #2" {
+		t.Fatalf("after a review is asked it tells of %+v, want that one change, due and not far", view)
+	}
+	snapshot.Notifications = []Notification{{ID: "n1", Reason: "mention", UpdatedAt: "2026-03-02T10:00:00Z"}}
+	if err := d.store.saveSnapshot(snapshot); err != nil {
+		t.Fatal(err)
+	}
+	if view := d.aged(ctx); view == nil || view.Count != 2 || !view.Far {
+		t.Errorf("after a mention too it tells of %+v, want two changes and far", view)
+	}
+}
+
 func TestAutomaticBriefing(t *testing.T) {
 	ctx := context.Background()
 	briefed := func(t *testing.T, d *dashboard) {

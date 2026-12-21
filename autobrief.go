@@ -145,27 +145,77 @@ func autoHeld(now time.Time, due dueFor, settle time.Duration, seen time.Time, s
 
 // movedBy is how far the dashboard's snapshot has moved from what its
 // briefing was written from, and the heaviest changes. With no briefing for
-// the account signed in, that is the whole threshold. A briefing with no
-// facts saved beside it, as one written by an older gh hud, is taken to be
-// current: the snapshot's facts become its own.
+// the account signed in, that is the whole threshold.
 func (d *dashboard) movedBy(ctx context.Context) (int, []string) {
-	var now facts
+	then, now, briefing := d.sinceBriefing(ctx)
+	switch {
+	case now == nil:
+		return 0, nil
+	case !briefing:
+		return driftThreshold, []string{"no briefing yet"}
+	}
+	return drift(then, now)
+}
+
+// driftView is what a page is told of how its briefing has aged.
+type driftView struct {
+	// Count is how many things changed since the briefing was written, Changes
+	// says the heaviest of them in words, and More is how many those leave out.
+	Count   int      `json:"count"`
+	Changes []string `json:"changes"`
+	More    int      `json:"more"`
+	// Due says enough changed for a new briefing, and Far that so much did
+	// that the briefing's headline should no longer lead the page.
+	Due bool `json:"due"`
+	Far bool `json:"far"`
+}
+
+// farDrift is how much must have changed for a briefing's headline to give
+// way to the computed one: twice what makes a new briefing due.
+const farDrift = 2 * driftThreshold
+
+// aged is what changed since the dashboard's briefing was written, or nil
+// when nothing did or there is no briefing to compare with.
+func (d *dashboard) aged(ctx context.Context) *driftView {
+	then, now, briefing := d.sinceBriefing(ctx)
+	if now == nil || !briefing {
+		return nil
+	}
+	changes := changesSince(then, now)
+	if len(changes) == 0 {
+		return nil
+	}
+	score := 0
+	for _, change := range changes {
+		score += change.weight
+	}
+	view := &driftView{Due: score >= driftThreshold, Far: score >= farDrift}
+	view.Changes, view.Count, view.More = say(changes)
+	return view
+}
+
+// sinceBriefing is the facts the dashboard's briefing was written from and
+// the facts of its snapshot now. now is nil when there is no whole snapshot,
+// and briefing false when the account signed in has no briefing. A briefing
+// with no facts saved beside it, as one written by an older gh hud, is taken
+// to be current: the snapshot's facts become its own.
+func (d *dashboard) sinceBriefing(ctx context.Context) (then, now facts, briefing bool) {
 	var viewer, writtenAt string
 	store, name := d.store, briefedFile
 	if d.all {
 		snapshot, _ := viewersAll(ctx)
 		if snapshot == nil || snapshot.PRsAsOf == "" || snapshot.NotificationsAsOf == "" {
-			return 0, nil
+			return nil, nil, false
 		}
 		now, viewer = allBriefingFacts(snapshot), snapshot.Viewer.Login
-		if briefing, _ := viewersAllBriefing(ctx); briefing != nil {
-			writtenAt = briefing.WrittenAt
+		if written, _ := viewersAllBriefing(ctx); written != nil {
+			writtenAt = written.WrittenAt
 		}
 		store, name = &Store{dir: rootDir()}, allBriefedFile
 	} else {
 		snapshot, _ := d.store.viewersSnapshot(ctx)
 		if snapshot == nil {
-			return 0, nil
+			return nil, nil, false
 		}
 		now, viewer = briefingFacts(d.store, snapshot), snapshot.Viewer.Login
 		_, writtenAt = d.store.viewersBriefing(ctx)
@@ -182,16 +232,16 @@ func (d *dashboard) movedBy(ctx context.Context) (int, []string) {
 		d.auto.ended(nil)
 	}
 	if writtenAt == "" {
-		return driftThreshold, []string{"no briefing yet"}
+		return nil, now, false
 	}
 	saved := readBriefed(store, name)
 	if saved == nil || saved.Briefing != writtenAt || saved.Viewer != viewer {
 		if err := saveBriefed(store, name, writtenAt, viewer, now); err != nil {
 			fmt.Fprintln(os.Stderr, d.name()+": cannot save what the briefing was written from:", err)
 		}
-		return 0, nil
+		return now, now, true
 	}
-	return drift(saved.Facts, now)
+	return saved.Facts, now, true
 }
 
 // collected is called after each collection that worked: it notes how long

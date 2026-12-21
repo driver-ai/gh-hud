@@ -246,14 +246,18 @@ func weigh(kind, was, is string, isNew, gone bool) int {
 	return 0
 }
 
-// drift is how far now has moved from the facts a briefing was written
-// from, and the heaviest changes first, for the line that says why a
-// briefing was started.
-func drift(then, now facts) (int, []string) {
-	type change struct {
-		key    string
-		weight int
-	}
+// change is one fact that differs between a briefing's facts and a snapshot's.
+type change struct {
+	key    string
+	weight int
+	// is is the fact's value now, "" when it is gone.
+	is          string
+	isNew, gone bool
+}
+
+// changesSince are the facts that differ and weigh something, the heaviest
+// first.
+func changesSince(then, now facts) []change {
 	var changes []change
 	weighed := func(key string, isNew, gone bool) {
 		kind, id, _ := strings.Cut(key, " ")
@@ -262,7 +266,7 @@ func drift(then, now facts) (int, []string) {
 			return
 		}
 		if weight := weigh(kind, then[key], now[key], isNew, gone); weight > 0 {
-			changes = append(changes, change{key, weight})
+			changes = append(changes, change{key, weight, now[key], isNew, gone})
 		}
 	}
 	for key, is := range now {
@@ -283,15 +287,153 @@ func drift(then, now facts) (int, []string) {
 		}
 		return changes[a].key < changes[b].key
 	})
+	return changes
+}
+
+// drift is how far now has moved from the facts a briefing was written
+// from, and the heaviest changes first, for the line that says why a
+// briefing was started.
+func drift(then, now facts) (int, []string) {
 	total := 0
 	var heaviest []string
-	for _, change := range changes {
+	for _, change := range changesSince(then, now) {
 		total += change.weight
 		if len(heaviest) < 3 {
 			heaviest = append(heaviest, change.key)
 		}
 	}
 	return total, heaviest
+}
+
+// saidAtMost is how many changes the page is told in words. The rest are
+// counted.
+const saidAtMost = 3
+
+// refOf is how a line names the pull request a fact is about: #12 on a
+// repository's page, owner/name#12 across repositories, which is also what
+// the page turns into a link. It is "" for an id that is not a pull request.
+func refOf(id string) string {
+	repo, rest, across := strings.Cut(id, "|")
+	if !across {
+		repo, rest = "", id
+	}
+	number, isPR := strings.CutPrefix(rest, "pr:")
+	if !isPR {
+		return ""
+	}
+	return repo + "#" + number
+}
+
+// say words the changes for the reader, the heaviest first and saidAtMost of
+// them. count is how many things changed, and more how many of them the
+// words leave out. Kinds that come many
+// at a time are said once with their number. A pull request of the viewer's
+// that merged is said once, though it is two facts.
+func say(changes []change) (said []string, count, more int) {
+	merged := map[string]bool{}
+	for _, change := range changes {
+		if kind, id, _ := strings.Cut(change.key, " "); kind == "merged" && change.isNew {
+			merged[id] = true
+		}
+	}
+	mineMerged := map[string]bool{}
+	counted := map[string]int{}
+	for _, change := range changes {
+		kind, id, _ := strings.Cut(change.key, " ")
+		switch {
+		case kind == "mine" && change.gone && merged[id]:
+			mineMerged[id] = true
+		case kind == "notif" || kind == "open" || kind == "team" || (kind == "merged" && !mineMerged[id]):
+			counted[kind]++
+		}
+	}
+	plural := func(count int, one, many string) string {
+		if count == 1 {
+			return "1 " + one
+		}
+		return strconv.Itoa(count) + " " + many
+	}
+	add := func(covers int, words string) {
+		count += covers
+		if words == "" || len(said) >= saidAtMost {
+			more += covers
+			return
+		}
+		said = append(said, words)
+	}
+	for _, change := range changes {
+		kind, id, _ := strings.Cut(change.key, " ")
+		ref := refOf(id)
+		if count, many := counted[kind], kind == "notif" || kind == "open" || kind == "team" || kind == "merged"; many {
+			if kind == "merged" && mineMerged[id] {
+				continue
+			}
+			if count == 0 {
+				continue
+			}
+			counted[kind] = 0
+			switch kind {
+			case "notif":
+				add(count, plural(count, "notification about you", "notifications about you"))
+			case "open":
+				add(count, plural(count, "pull request opened or changed", "pull requests opened or changed"))
+			case "team":
+				add(count, plural(count, "change to what your team is asked to review", "changes to what your team is asked to review"))
+			case "merged":
+				add(count, plural(count, "pull request merged", "pull requests merged"))
+			}
+			continue
+		}
+		words := ""
+		switch kind {
+		case "review":
+			words = "your review asked on " + ref
+			if change.gone {
+				words = "your review no longer asked on " + ref
+			}
+		case "mine":
+			switch {
+			case mineMerged[id]:
+				words = ref + " merged"
+			case change.gone:
+				words = ref + " merged or closed"
+			default:
+				words = "you opened " + ref
+			}
+		case "mine.failed":
+			words = "checks failing on " + ref
+			if change.gone {
+				words = "no checks failing on " + ref
+			}
+		case "mine.review":
+			switch {
+			case change.is == "APPROVED":
+				words = ref + " approved"
+			case change.is == "CHANGES_REQUESTED":
+				words = "changes requested on " + ref
+			default:
+				words = "review changed on " + ref
+			}
+		case "mine.conflicts":
+			words = ref + " has conflicts"
+			if change.gone {
+				words = "conflicts gone on " + ref
+			}
+		case "mine.threads":
+			words = "review threads changed on " + ref
+		case "wide":
+			words = id + " failing on several pull requests"
+			if change.gone {
+				words = id + " no longer failing widely"
+			}
+		case "touching":
+			words = ref + " touches your files"
+		case "release":
+			words = "release " + change.is
+		}
+		add(1, words)
+	}
+	return said, count, more
 }
 
 // readBriefed is the facts saved in the store under name, or nil when there

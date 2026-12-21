@@ -185,10 +185,13 @@ type statusView struct {
 	Briefing      bool   `json:"briefing"`
 	BriefingError string `json:"briefingError"`
 	// BriefingAuto says nobody clicked for the briefing those two are about.
-	BriefingAuto bool   `json:"briefingAuto"`
-	ReadOnly     bool   `json:"readOnly"`
-	Page         string `json:"page"`
-	Dev          bool   `json:"dev"`
+	BriefingAuto bool `json:"briefingAuto"`
+	// BriefingDrift is what changed since the briefing was written, nil when
+	// nothing did.
+	BriefingDrift *driftView `json:"briefingDrift,omitempty"`
+	ReadOnly      bool       `json:"readOnly"`
+	Page          string     `json:"page"`
+	Dev           bool       `json:"dev"`
 }
 
 // status is what a page polls. The view of all repositories has no
@@ -205,6 +208,9 @@ func (s *server) status(ctx context.Context, d *dashboard) statusView {
 		_, view.BriefingAt = d.store.viewersBriefing(ctx)
 	} else if briefing, _ := viewersAllBriefing(ctx); briefing != nil {
 		view.BriefingAt = briefing.WrittenAt
+	}
+	if view.BriefingAt != "" {
+		view.BriefingDrift = d.aged(ctx)
 	}
 	if walks := d.viewersWalks(ctx); len(walks) > 0 {
 		view.WalkedAt = walks[0].WrittenAt
