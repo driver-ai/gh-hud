@@ -2926,14 +2926,17 @@ let mayOpen = document.documentElement.dataset.arrived !== 'elsewhere';
 // Asking for the status is what tells gh hud someone has this repository
 // open. One that started again under this tab has nothing open, and is asked
 // to open it again.
+// It also says whether the tab is in view, which gh hud waits for before it
+// writes a briefing by itself (--auto-briefing).
+const statusURL = () => 'api/status' + (document.visibilityState === 'visible' ? '?visible=1' : '');
 async function status() {
-  if (ALL) return getJSON('api/status');
-  try { return await getJSON('api/status'); } catch (error) {
+  if (ALL) return getJSON(statusURL());
+  try { return await getJSON(statusURL()); } catch (error) {
     if (error.status !== 404) throw error;
     if (!mayOpen) throw Object.assign(new Error('not open'), { notOpen: true });
     const opened = await openHere();
     if (opened.error) throw Object.assign(new Error(opened.error), { cannot: opened });
-    return getJSON('api/status');
+    return getJSON(statusURL());
   }
 }
 
@@ -2994,7 +2997,7 @@ let homeBriefs = false;
 async function loadAll() {
   nameTab('All repositories · gh hud');
   try {
-    S = await getJSON('api/status');
+    S = await getJSON(statusURL());
     followPage(S.page);
     watchPage();
     if (!arrived) {
@@ -3143,6 +3146,8 @@ async function poll() {
   else if (S.briefing) setTimeout(poll, 2000);
 }
 setInterval(poll, IDLE);
+// A hidden tab's timers run late. Coming back to it asks at once, so what changed meanwhile shows without a wait.
+document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') poll(); });
 setInterval(drawTabIcon, IDLE);
 load();
 </script>

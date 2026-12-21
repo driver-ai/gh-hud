@@ -107,6 +107,8 @@ type server struct {
 	walkModel string
 	// every is how often a dashboard collects again, 0 for never.
 	every time.Duration
+	// auto is set with --auto-briefing, and given to every dashboard.
+	auto *autoBriefing
 	// all is the view of all repositories, at the page's own address. It
 	// starts collecting with the server, since the repository menu's counts
 	// are its own (see repoList).
@@ -144,6 +146,18 @@ type dashboard struct {
 	watched time.Time
 	// failed is when a collection last failed.
 	failed time.Time
+
+	// auto is set when the dashboard may start a briefing itself (see
+	// autobrief.go), and the rest is what that goes by.
+	auto *autoBriefing
+	// deciding is held while it decides, so two pages asking at once start one.
+	deciding sync.Mutex
+	// due is how many collections in a row found a briefing due.
+	due int
+	// seen is when a page last said it has the dashboard in view.
+	seen time.Time
+	// started is when the automatic briefings of the last day began.
+	started []time.Time
 }
 
 // opening is a dashboard being opened. However many requests ask for it at
@@ -307,7 +321,7 @@ func (s *server) add(ctx context.Context, slug string) (*dashboard, error) {
 	d := s.open[key]
 	added := d == nil
 	if added {
-		d = &dashboard{repo: repo, store: store}
+		d = &dashboard{repo: repo, store: store, auto: s.auto}
 		s.open[key] = d
 	}
 	if asked := strings.ToLower(slug); s.open[asked] == nil {
@@ -321,8 +335,9 @@ func (s *server) add(ctx context.Context, slug string) (*dashboard, error) {
 }
 
 // writeBriefing asks the agent for a new briefing unless it is already
-// writing one. Only a click starts this: it takes a minute or two of the
-// viewer's Claude usage, so it never runs on a timer or a page load.
+// writing one. It takes a minute or two of the viewer's Claude usage, so a
+// click starts it, and with --auto-briefing the dashboard itself, when
+// enough has changed and someone is looking (see autobrief.go).
 func (d *dashboard) writeBriefing(ctx context.Context, agent, model string) {
 	d.mu.Lock()
 	if d.briefing {
@@ -387,6 +402,9 @@ func (d *dashboard) sync(ctx context.Context) {
 		again := d.again
 		d.again = false
 		d.mu.Unlock()
+		if err == nil && ctx.Err() == nil {
+			d.collected(ctx)
+		}
 		if again && ctx.Err() == nil {
 			d.sync(ctx)
 		}
@@ -416,6 +434,10 @@ func (d *dashboard) watch() {
 	d.watched = time.Now()
 	d.mu.Unlock()
 }
+
+// inView says the page asking for a status is in view, as its browser tells
+// it: the tab is the one shown and its window is not minimized.
+func inView(r *http.Request) bool { return r.URL.Query().Get("visible") == "1" }
 
 func (d *dashboard) isSyncing() bool {
 	d.mu.Lock()
@@ -837,6 +859,9 @@ func (s *server) routes(ctx context.Context) http.Handler {
 	mux.HandleFunc("GET /api/status", s.guard(func(w http.ResponseWriter, r *http.Request) {
 		view := s.view(ctx)
 		view.watch()
+		if inView(r) {
+			view.see(ctx)
+		}
 		view.collectIfMissing(r.Context(), ctx)
 		raw, _ := json.Marshal(s.status(r.Context(), view))
 		sendJSON(w, raw)
@@ -910,6 +935,9 @@ func (s *server) routes(ctx context.Context) http.Handler {
 	}))
 	mux.HandleFunc("GET /{owner}/{name}/api/status", s.guard(s.of(func(d *dashboard, w http.ResponseWriter, r *http.Request) {
 		d.watch()
+		if inView(r) {
+			d.see(ctx)
+		}
 		d.collectIfMissing(r.Context(), ctx)
 		raw, _ := json.Marshal(s.status(r.Context(), d))
 		sendJSON(w, raw)
@@ -975,6 +1003,8 @@ type serveOptions struct {
 	model    string
 	// walkModel is the model a walkthrough is made with.
 	walkModel string
+	// auto lets the dashboard start briefings itself.
+	auto bool
 }
 
 // serve runs the dashboard. With no repository (store nil) it starts on the
@@ -995,11 +1025,22 @@ func serve(ctx context.Context, repo Repo, store *Store, options serveOptions) e
 	s := &server{readOnly: options.readOnly, host: listener.Addr().String(), page: page, pull: pullPage, agent: findAgent(), model: options.model, walkModel: options.walkModel,
 		every: options.every, all: &dashboard{all: true},
 		open: map[string]*dashboard{}, opening: map[string]*opening{}}
+	if options.auto {
+		if s.agent == "" {
+			listener.Close()
+			return fmt.Errorf("--auto-briefing runs Claude Code, and claude is not installed")
+		}
+		s.auto = &autoBriefing{agent: s.agent, model: options.model, confirm: 2}
+		if options.every <= 0 {
+			s.auto.confirm = 1
+		}
+		s.all.auto = s.auto
+	}
 	url := "http://" + s.host + "/"
 	if store != nil {
 		// The repository gh hud was started for collects on its timer
 		// whether or not a page shows it, as gh hud always has.
-		home := &dashboard{repo: repo, store: store}
+		home := &dashboard{repo: repo, store: store, auto: s.auto}
 		s.open[strings.ToLower(repo.Slug())] = home
 		go home.keepFresh(ctx, options.every, true)
 		url += repo.Slug() + "/"

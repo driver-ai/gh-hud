@@ -52,6 +52,9 @@ Flags (before or after the command):
   --pull N            with mcp: the pull request to make a walkthrough of
   --briefing-model M  the Claude model that Update briefing runs, such as
                       sonnet (default: the one claude uses)
+  --auto-briefing     update the briefing without a click, when enough has
+                      changed since it was written and the page is in view;
+                      at most every 30 minutes and 12 times a day
   --walkthrough-model M
                       the Claude model that Make walkthrough runs
                       (default: the one claude uses)
@@ -83,6 +86,7 @@ func runCommand(args []string) error {
 	dev := flags.Bool("dev", false, "")
 	model := flags.String("briefing-model", "", "")
 	walkModel := flags.String("walkthrough-model", "", "")
+	auto := flags.Bool("auto-briefing", false, "")
 	pull := flags.Int("pull", 0, "")
 	all := flags.Bool("all", false, "")
 	showVersion := flags.Bool("version", false, "")
@@ -139,7 +143,7 @@ func runCommand(args []string) error {
 	if *pull != 0 {
 		return fmt.Errorf("--pull goes with mcp")
 	}
-	options := serveOptions{port: *port, open: !*noOpen, readOnly: *readOnly, every: *every, dev: *dev, model: *model, walkModel: *walkModel}
+	options := serveOptions{port: *port, open: !*noOpen, readOnly: *readOnly, every: *every, dev: *dev, model: *model, walkModel: *walkModel, auto: *auto}
 	// The dashboard shows a repository only when asked for one, by --repo or
 	// by being run in its clone. Elsewhere it starts on the view of all
 	// repositories, which is collected once at the start and after that

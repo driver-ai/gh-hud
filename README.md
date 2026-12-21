@@ -106,7 +106,14 @@ The page is compiled into the binary, so an agent cannot change how it looks. It
 - `hud_digest` describes the repository for you. On a busy repository it runs past a hundred thousand characters, most of it the descriptions of open pull requests and each teammate's pull requests: what merged in the last 30 days and what is open.
 - `hud_save_briefing` stores a short briefing, a one-sentence summary of each open pull request from its description, and the streams each person's pull requests fall into. Lines over their length limit, ids that are not in the digest, and a pull request filed under someone who did not write it, are refused.
 
-With [Claude Code](https://claude.com/claude-code) installed, the briefing at the top of the dashboard has an **Update briefing** button. It runs `claude` once, without a terminal, giving it those two tools and nothing else. That takes a minute or two and counts toward your Claude usage, so it only ever runs when you click. `--briefing-model sonnet` picks the model it uses.
+With [Claude Code](https://claude.com/claude-code) installed, the briefing at the top of the dashboard has an **Update briefing** button. It runs `claude` once, without a terminal, giving it those two tools and nothing else. That takes a minute or two and counts toward your Claude usage, so it only runs when you click. `--briefing-model sonnet` picks the model it uses.
+
+`gh hud --auto-briefing` lets the dashboard start that run itself. It is off unless you ask for it, and it is held back so that it does not spend your usage on a briefing nobody reads:
+
+- **Enough has changed.** Each briefing is saved with the facts it was written from (`briefed.json`). After every collection the new facts are compared with them and each difference is weighed. A review asked of you, a new failing check or conflict on your pull request, changes requested, or new activity on a notification is enough alone. Someone else's pull request opening or merging counts a tenth of that. A collection that changed nothing starts nothing.
+- **It held for a second collection**, so a check that fails and then passes on another try does not count.
+- **The page is in view.** What adds up while the tab is hidden waits, and costs one run when you come back.
+- **Not too often.** At most one automatic run every 30 minutes and 12 a day, failed ones included. Update briefing still works whenever you click it.
 
 To update it from your own agent session instead, add the server to Claude Code:
 
@@ -195,12 +202,13 @@ Without `--dev` the page comes only from the binary, which is what keeps an agen
 
 ## Where things are kept
 
-`~/Library/Application Support/gh-hud/<owner>/<repo>/` on a Mac, `~/.config/gh-hud/` on Linux and `%AppData%\gh-hud\` on Windows. Beside those folders are `all.json`, the snapshot of the All repositories page, `all-briefing.json`, its briefing, written by an agent through `gh hud mcp --all`, `commit-emails.json`, the addresses found on your commits (never shown on the page), and `last.txt`, the name of the repository shown last. Inside each folder:
+`~/Library/Application Support/gh-hud/<owner>/<repo>/` on a Mac, `~/.config/gh-hud/` on Linux and `%AppData%\gh-hud\` on Windows. Beside those folders are `all.json`, the snapshot of the All repositories page, `all-briefing.json`, its briefing, written by an agent through `gh hud mcp --all`, `all-briefed.json`, the facts that briefing was written from, `commit-emails.json`, the addresses found on your commits (never shown on the page), and `last.txt`, the name of the repository shown last. Inside each folder:
 
 | File | Written by |
 | --- | --- |
 | `data.json` | `gh hud`, from GitHub |
 | `briefing.json` | An agent, through `hud_save_briefing` |
+| `briefed.json` | `hud_save_briefing`: the facts the briefing was written from, for `--auto-briefing` |
 | `state.json` | The dashboard: Done, Snooze, the catch-up window |
 | `history.git` | `gh hud`, from GitHub: commits and file names of the default branch, no file contents |
 | `context.json` | You, optionally |
