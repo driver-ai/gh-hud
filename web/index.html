@@ -1570,7 +1570,8 @@ function briefLines(headline, points, { note = '', held = '', agent = true, comp
   const since = drift ? ` ${plural(drift.count, 'change')} since: ${linkify(drift.changes.join(', '))}${drift.more ? `, and ${drift.more} more` : ''}.` : '';
   const done = B.writtenAt && agent && computed && headline !== computed ? pointGone(headline) : null;
   const fold = Boolean(done || (drift?.far && agent && computed && headline !== computed));
-  const when = B.writtenAt ? `<span data-tip="${esc(`${day(B.writtenAt)}, ${clock(B.writtenAt)}`)}">${ago(B.writtenAt)}</span>` : '';
+  // ago() measures from the collection, which a briefing is usually newer than, so its age is measured from now.
+  const when = B.writtenAt ? `<span data-tip="${esc(`${day(B.writtenAt)}, ${clock(B.writtenAt)}`)}">${span(Math.max(0, Date.now() - ts(B.writtenAt)))} ago</span>` : '';
   const wrote = B.writtenAt ? `Your agent wrote the lines with this mark ${when}.${since}${held ? ' ' + held : ''} The rest is computed.`
     : S.canBrief ? 'No briefing yet. Your agent can add its reading here.' : (ALL ? 'No briefing yet. Run <span class="mono">claude mcp add gh-hud-all -- gh hud mcp --all</span>, then ask your agent to update gh hud and its reading appears here.' : 'No briefing yet. Ask your agent to update gh hud and its reading appears here.');
   const line = (point) => {
