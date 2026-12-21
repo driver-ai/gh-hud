@@ -336,8 +336,8 @@ func (s *server) add(ctx context.Context, slug string) (*dashboard, error) {
 // writing one. It takes a minute or two of the viewer's Claude usage, so a
 // click starts it, and with --auto-briefing the dashboard itself, when
 // enough has changed and someone is looking (see autobrief.go). It says
-// whether this call started one.
-func (d *dashboard) writeBriefing(ctx context.Context, agent, model string) bool {
+// whether this call started one. done, when not nil, is told how it ended.
+func (d *dashboard) writeBriefing(ctx context.Context, agent, model string, done func(error)) bool {
 	d.mu.Lock()
 	if d.briefing {
 		d.mu.Unlock()
@@ -359,6 +359,9 @@ func (d *dashboard) writeBriefing(ctx context.Context, agent, model string) bool
 			fmt.Fprintln(os.Stderr, d.name()+": briefing failed:", err)
 		}
 		d.mu.Unlock()
+		if done != nil {
+			done(err)
+		}
 	}()
 	return true
 }
@@ -900,7 +903,7 @@ func (s *server) routes(ctx context.Context) http.Handler {
 			http.Error(w, "claude is not installed", http.StatusNotImplemented)
 			return
 		}
-		s.view(ctx).writeBriefing(ctx, s.agent, s.model)
+		s.view(ctx).writeBriefing(ctx, s.agent, s.model, s.auto.clicked())
 		w.WriteHeader(http.StatusAccepted)
 	}))
 	// Thread ids are GitHub's own, not a repository's, so Done works the same here.
@@ -970,7 +973,7 @@ func (s *server) routes(ctx context.Context) http.Handler {
 			http.Error(w, "claude is not installed", http.StatusNotImplemented)
 			return
 		}
-		d.writeBriefing(ctx, s.agent, s.model)
+		d.writeBriefing(ctx, s.agent, s.model, s.auto.clicked())
 		w.WriteHeader(http.StatusAccepted)
 	})))
 	mux.HandleFunc("POST /{owner}/{name}/api/done", s.guard(s.of(s.clearThreads)))

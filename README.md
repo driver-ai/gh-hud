@@ -113,7 +113,7 @@ With [Claude Code](https://claude.com/claude-code) installed, the briefing at th
 - **Enough has changed.** Each briefing is saved with the facts it was written from (`briefed.json`). After every collection the new facts are compared with them and each difference is weighed. A review asked of you, a new failing check or conflict on your pull request, changes requested, or new activity on a notification is enough alone. Someone else's pull request opening or merging counts a tenth of that. A collection that changed nothing starts nothing.
 - **It held.** A later collection must find the same, at least half of `--every` after the first that did (two and a half minutes by default). A check that fails and passes on another try does not count, and pressing Refresh does not hurry it.
 - **The page is in view.** What adds up while the tab is hidden waits, and costs one run when you come back.
-- **Not too often.** At most one automatic run every 30 minutes and 12 a day, failed ones included, counted across every repository and the All repositories page together. The count is kept by the running `gh hud`, so starting it again starts the count again. Update briefing still works whenever you click it.
+- **Not too often.** At most one automatic run every 30 minutes and 12 a day, failed ones included, counted across every repository and the All repositories page together. The count is kept by the running `gh hud`, so starting it again starts the count again. After an automatic run fails the wait doubles each time, up to a day, until a briefing is written again. Update briefing still works whenever you click it.
 
 To update it from your own agent session instead, add the server to Claude Code:
 

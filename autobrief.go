@@ -22,7 +22,10 @@ import (
 //   - the last automatic one, finished or failed, started more than
 //     autoCooldown ago, and fewer than autoDaily started in the last day.
 //     Both count every dashboard of this gh hud together, the view of all
-//     repositories included: the usage they spend is one person's.
+//     repositories included: the usage they spend is one person's. After
+//     one fails the wait doubles, and again for each failure after it,
+//     until a briefing is written: what made it fail, such as claude being
+//     signed out, is usually still so half an hour later.
 
 // autoBriefing is what a dashboard needs to start a briefing by itself.
 // Every dashboard of the process has the same one.
@@ -39,14 +42,52 @@ type autoBriefing struct {
 	// started is when the automatic briefings of the last day began, on any
 	// dashboard.
 	started []time.Time
+	// failed is how many automatic briefings in a row have failed.
+	failed int
 }
 
-// begun is when the automatic briefings of the day before now began.
-func (a *autoBriefing) begun(now time.Time) []time.Time {
+// cooldownAfter is how long after an automatic briefing starts the next may:
+// autoCooldown, doubled for each failure in a row, up to a day.
+func cooldownAfter(failed int) time.Duration {
+	wait := autoCooldown
+	for ; failed > 0 && wait < 24*time.Hour; failed-- {
+		wait *= 2
+	}
+	return min(wait, 24*time.Hour)
+}
+
+// ended notes how an automatic briefing ended.
+func (a *autoBriefing) ended(err error) {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	if err != nil {
+		a.failed++
+	} else {
+		a.failed = 0
+	}
+}
+
+// clicked is what a briefing started by a click reports to: one that works
+// shows that briefings can be written again. With no automatic briefings
+// (a nil a) it is nil.
+func (a *autoBriefing) clicked() func(error) {
+	if a == nil {
+		return nil
+	}
+	return func(err error) {
+		if err == nil {
+			a.ended(nil)
+		}
+	}
+}
+
+// begun is when the automatic briefings of the day before now began, and
+// how long the next must wait after the last.
+func (a *autoBriefing) begun(now time.Time) ([]time.Time, time.Duration) {
 	a.mu.Lock()
 	defer a.mu.Unlock()
 	a.started = withinDay(a.started, now)
-	return a.started
+	return a.started, cooldownAfter(a.failed)
 }
 
 // begin notes that one starts now.
@@ -82,13 +123,14 @@ type dueFor struct{ since, latest time.Time }
 
 // autoHeld says something keeps an automatic briefing from starting now:
 // it has not stayed due for settle, no page has had the dashboard in view
-// since seen, the last of started is too recent, or there were enough today.
-func autoHeld(now time.Time, due dueFor, settle time.Duration, seen time.Time, started []time.Time) bool {
+// since seen, the last of started is less than cooldown ago, or there were
+// enough today.
+func autoHeld(now time.Time, due dueFor, settle time.Duration, seen time.Time, started []time.Time, cooldown time.Duration) bool {
 	started = withinDay(started, now)
 	switch {
 	case due.since.IsZero() || due.latest.Sub(due.since) < settle:
 	case now.Sub(seen) >= presentWindow:
-	case len(started) > 0 && now.Sub(started[len(started)-1]) < autoCooldown:
+	case len(started) > 0 && now.Sub(started[len(started)-1]) < cooldown:
 	case len(started) >= autoDaily:
 	default:
 		return false
@@ -174,9 +216,9 @@ func (d *dashboard) maybeBrief(ctx context.Context) {
 	}
 	defer d.deciding.Unlock()
 	now := time.Now()
-	started := d.auto.begun(now)
+	started, cooldown := d.auto.begun(now)
 	d.mu.Lock()
-	held := d.briefing || autoHeld(now, d.due, d.auto.settle, d.seen, started)
+	held := d.briefing || autoHeld(now, d.due, d.auto.settle, d.seen, started, cooldown)
 	d.mu.Unlock()
 	if held {
 		return
@@ -191,7 +233,7 @@ func (d *dashboard) maybeBrief(ctx context.Context) {
 	d.mu.Unlock()
 	// A click may have started one since the look above. That one is not
 	// automatic, and does not count against the limits.
-	if d.writeBriefing(ctx, d.auto.agent, d.auto.model) {
+	if d.writeBriefing(ctx, d.auto.agent, d.auto.model, d.auto.ended) {
 		d.auto.begin(now)
 		fmt.Fprintf(os.Stderr, "%s: writing a briefing, for what changed since the last (%s)\n", d.name(), strings.Join(why, ", "))
 	}
