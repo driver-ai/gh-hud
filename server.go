@@ -159,6 +159,11 @@ type dashboard struct {
 	seen time.Time
 	// wrote is the writtenAt of the briefing it last found.
 	wrote string
+	// agedView is what last changed since the briefing, agedFor the files it
+	// was worked out from, and agedAt when.
+	agedView *driftView
+	agedFor  string
+	agedAt   time.Time
 }
 
 // opening is a dashboard being opened. However many requests ask for it at
@@ -210,7 +215,7 @@ func (s *server) status(ctx context.Context, d *dashboard) statusView {
 		view.BriefingAt = briefing.WrittenAt
 	}
 	if view.BriefingAt != "" {
-		view.BriefingDrift = d.aged(ctx)
+		view.BriefingDrift = d.aged(ctx, view.BriefingAt)
 	}
 	if walks := d.viewersWalks(ctx); len(walks) > 0 {
 		view.WalkedAt = walks[0].WrittenAt

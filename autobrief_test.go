@@ -164,11 +164,12 @@ func TestAged(t *testing.T) {
 	d, snapshot := autoDashboard(t, 0)
 	// What changed is told without --auto-briefing too.
 	d.auto = nil
-	if view := d.aged(ctx); view != nil {
+	const at = "2026-03-02T09:00:00Z"
+	if view := d.aged(ctx, ""); view != nil {
 		t.Fatalf("with no briefing it tells of %+v, want nothing", view)
 	}
 	put(t, d.store, "briefing.json", storedBriefing{WrittenAt: "2026-03-02T09:00:00Z", Viewer: "dana-o"})
-	if view := d.aged(ctx); view != nil {
+	if view := d.aged(ctx, at); view != nil {
 		t.Fatalf("a briefing just written tells of %+v, want nothing", view)
 	}
 	if saved := readBriefed(d.store, briefedFile); saved != nil {
@@ -176,7 +177,7 @@ func TestAged(t *testing.T) {
 	}
 	d.collected(ctx)
 	asksReview(t, d, snapshot)
-	view := d.aged(ctx)
+	view := d.aged(ctx, at)
 	if view == nil || view.Count != 1 || !view.Due || view.Far || len(view.Changes) != 1 || view.Changes[0] != "your review asked on #2" {
 		t.Fatalf("after a review is asked it tells of %+v, want that one change, due and not far", view)
 	}
@@ -184,8 +185,20 @@ func TestAged(t *testing.T) {
 	if err := d.store.saveSnapshot(snapshot); err != nil {
 		t.Fatal(err)
 	}
-	if view := d.aged(ctx); view == nil || view.Count != 2 || !view.Far {
+	if view := d.aged(ctx, at); view == nil || view.Count != 2 || !view.Far {
 		t.Errorf("after a mention too it tells of %+v, want two changes and far", view)
+	}
+	// Kept while the files are as they were, and worked out again once one is written.
+	far := d.aged(ctx, at)
+	if again := d.aged(ctx, at); again != far {
+		t.Error("asked again with nothing written since, it was worked out again")
+	}
+	snapshot.Notifications = nil
+	if err := d.store.saveSnapshot(snapshot); err != nil {
+		t.Fatal(err)
+	}
+	if view := d.aged(ctx, at); view == far || view == nil || view.Count != 1 {
+		t.Errorf("after another collection it tells of %+v, want the one change left", view)
 	}
 }
 

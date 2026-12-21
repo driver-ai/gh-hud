@@ -174,13 +174,51 @@ type driftView struct {
 // way to the computed one: twice what makes a new briefing due.
 const farDrift = 2 * driftThreshold
 
-// aged is what changed since the dashboard's briefing was written, or nil
-// when nothing did or there is no briefing to compare with. A page's poll
-// asks, so it only reads: a briefing with no facts beside it is given them
-// after the next collection, not here, where a poll that lands between the
-// agent saving a briefing and saving its facts would put the snapshot's in
-// their place.
-func (d *dashboard) aged(ctx context.Context) *driftView {
+// agedKept is how long what aged found is kept while the files it read are
+// unchanged. Done and Snooze change what counts without touching them, and
+// show up when it is asked again.
+const agedKept = time.Minute
+
+// aged is what changed since the dashboard's briefing, written at writtenAt,
+// or nil when nothing did or there is no briefing to compare with. A page's
+// poll asks, as often as every 400 ms while a collection lands, so what it
+// finds is kept until the snapshot, the saved facts or the briefing change:
+// working it out reads and digests the whole snapshot. It also only reads.
+// A briefing with no facts beside it is given them after the next
+// collection, not here, where a poll that lands between the agent saving a
+// briefing and saving its facts would put the snapshot's in their place.
+func (d *dashboard) aged(ctx context.Context, writtenAt string) *driftView {
+	snapshot, saved := d.store.path("data.json"), d.store.path(briefedFile)
+	if d.all {
+		root := &Store{dir: rootDir()}
+		snapshot, saved = root.path(allFile), root.path(allBriefedFile)
+	}
+	key := writtenAt + "|" + stamp(snapshot) + "|" + stamp(saved)
+	d.mu.Lock()
+	if key == d.agedFor && time.Since(d.agedAt) < agedKept {
+		view := d.agedView
+		d.mu.Unlock()
+		return view
+	}
+	d.mu.Unlock()
+	view := d.age(ctx)
+	d.mu.Lock()
+	d.agedFor, d.agedAt, d.agedView = key, time.Now(), view
+	d.mu.Unlock()
+	return view
+}
+
+// stamp tells one writing of a file from the next: its size and time.
+func stamp(path string) string {
+	info, err := os.Stat(path)
+	if err != nil {
+		return ""
+	}
+	return fmt.Sprint(info.Size(), info.ModTime().UnixNano())
+}
+
+// age is aged, worked out anew.
+func (d *dashboard) age(ctx context.Context) *driftView {
 	then, now, briefing := d.sinceBriefing(ctx, false)
 	if now == nil || !briefing {
 		return nil
