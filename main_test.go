@@ -3,6 +3,7 @@ package main
 import (
 	"io"
 	"os"
+	"strings"
 	"testing"
 )
 
@@ -29,6 +30,14 @@ func TestVersionIsACommandAndAFlag(t *testing.T) {
 	for _, args := range [][]string{{"version"}, {"--version"}, {"sync", "--version"}} {
 		if got := printed(t, args...); got != version+"\n" {
 			t.Errorf("gh hud %q printed %q", args, got)
+		}
+	}
+}
+
+func TestAutoBriefingGoesWithTheDashboard(t *testing.T) {
+	for _, command := range []string{"mcp", "digest", "sync", "linear"} {
+		if err := runCommand([]string{command, "--auto-briefing"}); err == nil || !strings.Contains(err.Error(), "--auto-briefing goes with the dashboard") {
+			t.Errorf("gh hud %s --auto-briefing: %v, want it refused", command, err)
 		}
 	}
 }

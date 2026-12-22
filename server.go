@@ -107,6 +107,8 @@ type server struct {
 	walkModel string
 	// every is how often a dashboard collects again, 0 for never.
 	every time.Duration
+	// auto is set with --auto-briefing, and given to every dashboard.
+	auto *autoBriefing
 	// all is the view of all repositories, at the page's own address. It
 	// starts collecting with the server, since the repository menu's counts
 	// are its own (see repoList).
@@ -136,6 +138,9 @@ type dashboard struct {
 	lastErr  string
 	briefing bool
 	briefErr string
+	// briefAuto says the briefing being written, or the one that last
+	// failed, was started by the dashboard and not by a click.
+	briefAuto bool
 	// walks are the walkthroughs asked for in this process, by pull request.
 	walks map[int]*walk
 	// again asks for one more collection once the one running ends.
@@ -144,6 +149,21 @@ type dashboard struct {
 	watched time.Time
 	// failed is when a collection last failed.
 	failed time.Time
+
+	// auto is set when the dashboard may start a briefing itself (see
+	// autobrief.go), and the rest is what that goes by.
+	auto *autoBriefing
+	// due is how long collections have found a briefing due.
+	due dueFor
+	// seen is when a page last said it has the dashboard in view.
+	seen time.Time
+	// wrote is the writtenAt of the briefing it last found.
+	wrote string
+	// agedView is what last changed since the briefing, agedFor the files it
+	// was worked out from, and agedAt when.
+	agedView *driftView
+	agedFor  string
+	agedAt   time.Time
 }
 
 // opening is a dashboard being opened. However many requests ask for it at
@@ -169,9 +189,14 @@ type statusView struct {
 	CanBrief      bool   `json:"canBrief"`
 	Briefing      bool   `json:"briefing"`
 	BriefingError string `json:"briefingError"`
-	ReadOnly      bool   `json:"readOnly"`
-	Page          string `json:"page"`
-	Dev           bool   `json:"dev"`
+	// BriefingAuto says nobody clicked for the briefing those two are about.
+	BriefingAuto bool `json:"briefingAuto"`
+	// BriefingDrift is what changed since the briefing was written, nil when
+	// nothing did.
+	BriefingDrift *driftView `json:"briefingDrift,omitempty"`
+	ReadOnly      bool       `json:"readOnly"`
+	Page          string     `json:"page"`
+	Dev           bool       `json:"dev"`
 }
 
 // status is what a page polls. The view of all repositories has no
@@ -180,7 +205,7 @@ func (s *server) status(ctx context.Context, d *dashboard) statusView {
 	view := statusView{ReadOnly: s.readOnly, CanBrief: s.agent != "", Page: s.page.version(), Dev: s.page.file != ""}
 	d.mu.Lock()
 	view.Syncing, view.Progress, view.Error = d.syncing, d.progress, d.lastErr
-	view.Briefing, view.BriefingError = d.briefing, d.briefErr
+	view.Briefing, view.BriefingError, view.BriefingAuto = d.briefing, d.briefErr, d.briefAuto
 	d.mu.Unlock()
 	view.GeneratedAt, view.Revision = d.made(ctx)
 	if !d.all {
@@ -188,6 +213,9 @@ func (s *server) status(ctx context.Context, d *dashboard) statusView {
 		_, view.BriefingAt = d.store.viewersBriefing(ctx)
 	} else if briefing, _ := viewersAllBriefing(ctx); briefing != nil {
 		view.BriefingAt = briefing.WrittenAt
+	}
+	if view.BriefingAt != "" {
+		view.BriefingDrift = d.aged(ctx, view.BriefingAt)
 	}
 	if walks := d.viewersWalks(ctx); len(walks) > 0 {
 		view.WalkedAt = walks[0].WrittenAt
@@ -307,7 +335,7 @@ func (s *server) add(ctx context.Context, slug string) (*dashboard, error) {
 	d := s.open[key]
 	added := d == nil
 	if added {
-		d = &dashboard{repo: repo, store: store}
+		d = &dashboard{repo: repo, store: store, auto: s.auto}
 		s.open[key] = d
 	}
 	if asked := strings.ToLower(slug); s.open[asked] == nil {
@@ -321,15 +349,18 @@ func (s *server) add(ctx context.Context, slug string) (*dashboard, error) {
 }
 
 // writeBriefing asks the agent for a new briefing unless it is already
-// writing one. Only a click starts this: it takes a minute or two of the
-// viewer's Claude usage, so it never runs on a timer or a page load.
-func (d *dashboard) writeBriefing(ctx context.Context, agent, model string) {
+// writing one. It takes a minute or two of the viewer's Claude usage, so a
+// click starts it, and with --auto-briefing the dashboard itself, when
+// enough has changed and someone is looking (see autobrief.go). It says
+// whether this call started one. auto is for one nobody clicked for, which
+// the page says, and done, when not nil, is told how it ended.
+func (d *dashboard) writeBriefing(ctx context.Context, agent, model string, auto bool, done func(error)) bool {
 	d.mu.Lock()
 	if d.briefing {
 		d.mu.Unlock()
-		return
+		return false
 	}
-	d.briefing, d.briefErr = true, ""
+	d.briefing, d.briefErr, d.briefAuto = true, "", auto
 	d.mu.Unlock()
 
 	go func() {
@@ -345,7 +376,11 @@ func (d *dashboard) writeBriefing(ctx context.Context, agent, model string) {
 			fmt.Fprintln(os.Stderr, d.name()+": briefing failed:", err)
 		}
 		d.mu.Unlock()
+		if done != nil {
+			done(err)
+		}
 	}()
+	return true
 }
 
 // historyPatience is how long a collection waits for the first copy of the
@@ -387,6 +422,9 @@ func (d *dashboard) sync(ctx context.Context) {
 		again := d.again
 		d.again = false
 		d.mu.Unlock()
+		if err == nil && ctx.Err() == nil {
+			d.collected(ctx)
+		}
 		if again && ctx.Err() == nil {
 			d.sync(ctx)
 		}
@@ -416,6 +454,10 @@ func (d *dashboard) watch() {
 	d.watched = time.Now()
 	d.mu.Unlock()
 }
+
+// inView says the page asking for a status is in view, as its browser tells
+// it: the tab is the one shown and its window is not minimized.
+func inView(r *http.Request) bool { return r.URL.Query().Get("visible") == "1" }
 
 func (d *dashboard) isSyncing() bool {
 	d.mu.Lock()
@@ -837,6 +879,9 @@ func (s *server) routes(ctx context.Context) http.Handler {
 	mux.HandleFunc("GET /api/status", s.guard(func(w http.ResponseWriter, r *http.Request) {
 		view := s.view(ctx)
 		view.watch()
+		if inView(r) {
+			view.see(ctx)
+		}
 		view.collectIfMissing(r.Context(), ctx)
 		raw, _ := json.Marshal(s.status(r.Context(), view))
 		sendJSON(w, raw)
@@ -875,7 +920,7 @@ func (s *server) routes(ctx context.Context) http.Handler {
 			http.Error(w, "claude is not installed", http.StatusNotImplemented)
 			return
 		}
-		s.view(ctx).writeBriefing(ctx, s.agent, s.model)
+		s.view(ctx).writeBriefing(ctx, s.agent, s.model, false, s.auto.clicked())
 		w.WriteHeader(http.StatusAccepted)
 	}))
 	// Thread ids are GitHub's own, not a repository's, so Done works the same here.
@@ -910,6 +955,9 @@ func (s *server) routes(ctx context.Context) http.Handler {
 	}))
 	mux.HandleFunc("GET /{owner}/{name}/api/status", s.guard(s.of(func(d *dashboard, w http.ResponseWriter, r *http.Request) {
 		d.watch()
+		if inView(r) {
+			d.see(ctx)
+		}
 		d.collectIfMissing(r.Context(), ctx)
 		raw, _ := json.Marshal(s.status(r.Context(), d))
 		sendJSON(w, raw)
@@ -942,7 +990,7 @@ func (s *server) routes(ctx context.Context) http.Handler {
 			http.Error(w, "claude is not installed", http.StatusNotImplemented)
 			return
 		}
-		d.writeBriefing(ctx, s.agent, s.model)
+		d.writeBriefing(ctx, s.agent, s.model, false, s.auto.clicked())
 		w.WriteHeader(http.StatusAccepted)
 	})))
 	mux.HandleFunc("POST /{owner}/{name}/api/done", s.guard(s.of(s.clearThreads)))
@@ -975,6 +1023,8 @@ type serveOptions struct {
 	model    string
 	// walkModel is the model a walkthrough is made with.
 	walkModel string
+	// auto lets the dashboard start briefings itself.
+	auto bool
 }
 
 // serve runs the dashboard. With no repository (store nil) it starts on the
@@ -995,11 +1045,19 @@ func serve(ctx context.Context, repo Repo, store *Store, options serveOptions) e
 	s := &server{readOnly: options.readOnly, host: listener.Addr().String(), page: page, pull: pullPage, agent: findAgent(), model: options.model, walkModel: options.walkModel,
 		every: options.every, all: &dashboard{all: true},
 		open: map[string]*dashboard{}, opening: map[string]*opening{}}
+	if options.auto {
+		if s.agent == "" {
+			listener.Close()
+			return fmt.Errorf("--auto-briefing runs Claude Code, and claude is not installed")
+		}
+		s.auto = &autoBriefing{agent: s.agent, model: options.model, settle: max(options.every, 0) / 2}
+		s.all.auto = s.auto
+	}
 	url := "http://" + s.host + "/"
 	if store != nil {
 		// The repository gh hud was started for collects on its timer
 		// whether or not a page shows it, as gh hud always has.
-		home := &dashboard{repo: repo, store: store}
+		home := &dashboard{repo: repo, store: store, auto: s.auto}
 		s.open[strings.ToLower(repo.Slug())] = home
 		go home.keepFresh(ctx, options.every, true)
 		url += repo.Slug() + "/"

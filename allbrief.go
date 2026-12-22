@@ -277,6 +277,8 @@ func viewersAllBriefing(ctx context.Context) (*storedAllBriefing, []byte) {
 // with the view's digest and briefing.
 func runAllMCP(process context.Context) error {
 	server := mcp.NewServer(&mcp.Implementation{Name: "gh-hud", Version: version}, &mcp.ServerOptions{Instructions: allMCPInstructions})
+	// As in runMCP: the snapshot the agent last read a digest of.
+	var read digested[AllSnapshot]
 
 	mcp.AddTool(server, &mcp.Tool{
 		Name:        "hud_digest",
@@ -295,6 +297,7 @@ func runAllMCP(process context.Context) error {
 				return nil, AllDigest{}, err
 			}
 		}
+		read.set(snapshot)
 		return nil, buildAllDigest(snapshot, folderMarks(), time.Now()), nil
 	})
 
@@ -332,6 +335,16 @@ func runAllMCP(process context.Context) error {
 		root := &Store{dir: rootDir()}
 		if err := root.write(allBriefingFile, raw); err != nil {
 			return nil, briefingSaved{}, err
+		}
+		// What it was written from, for telling later how much has changed.
+		from := read.get()
+		if from == nil || from.Viewer.Login != snapshot.Viewer.Login {
+			from = snapshot
+		}
+		now := allBriefingFacts(from)
+		// The briefing is saved either way (see runMCP).
+		if err := saveBriefed(root, allBriefedFile, stored.WrittenAt, stored.Viewer, now); err != nil {
+			fmt.Fprintln(os.Stderr, "gh hud: cannot save what the briefing was written from:", err)
 		}
 		return nil, briefingSaved{Saved: true, Snapshot: snapshot.GeneratedAt, Path: root.path(allBriefingFile)}, nil
 	})
