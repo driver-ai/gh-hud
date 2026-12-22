@@ -100,3 +100,25 @@ func TestStoredBriefingRoundTrip(t *testing.T) {
 		t.Fatalf("got %+v, want %+v", again.Points, stored.Points)
 	}
 }
+
+func TestCheckPointRefs(t *testing.T) {
+	known := map[string]bool{"pr:123": true, "notif:456": true}
+	tests := []struct {
+		name string
+		ref  string
+		want string // a substring of the problem, or "" for none
+	}{
+		{"none", "", ""},
+		{"a pull request in the digest", "pr:123", ""},
+		{"a notification in the digest", "notif:456", ""},
+		{"not in the digest", "pr:999", `points[0].ref "pr:999" is not an open item in the digest`},
+	}
+	for _, test := range tests {
+		t.Run(test.name, func(t *testing.T) {
+			got := strings.Join(checkPointRefs([]briefingPoint{{Text: "x", Ref: test.ref}}, known, "pr:123"), "; ")
+			if test.want == "" && got != "" || !strings.Contains(got, test.want) {
+				t.Fatalf("problems %q, want %q", got, test.want)
+			}
+		})
+	}
+}

@@ -1638,12 +1638,30 @@ function briefFailed() {
   return S.briefingError && !S.briefing ? ` <span data-tip="${esc(S.briefingError)}${S.briefingAuto ? ' (gh hud started this one itself, with --auto-briefing, and will wait longer before the next. Update briefing tries again now.)' : ''}">The last ${S.briefingAuto ? 'automatic ' : ''}update failed.</span>` : '';
 }
 // A point as {action, text, repo}, whether it was saved as an object or, before points had an action, as a string.
-const pointOf = (point) => (typeof point === 'string' ? { action: '', text: point, repo: '' } : { action: '', repo: '', ...point });
+const pointOf = (point) => (typeof point === 'string' ? { action: '', text: point, repo: '', ref: '' } : { action: '', repo: '', ref: '', ...point });
+// What a point's ref leads to: the pull request or notification the agent said the point is about, as the collection
+// has it now. A point about a pull request then links to that pull request, whatever else its words name.
+function pointTarget(point) {
+  if (!point.ref) return null;
+  const [repo, id] = ALL ? unkey(point.ref.toLowerCase()) : [D.repo, point.ref];
+  const same = (item, itemId) => keyOf(item.repo || D.repo, itemId) === keyOf(repo, id);
+  if (id.startsWith('pr:')) {
+    const pr = (ALL ? X.open : [...X.byNum.values()]).find((p) => same(p, 'pr:' + p.number));
+    return pr ? { url: pr.url, number: pr.number, repo: pr.repo || D.repo } : null;
+  }
+  const n = (X.notifications ?? D.notifications ?? []).find((item) => same(item, 'notif:' + item.id));
+  return n ? { url: notifUrl(n), number: n.number || 0, repo: n.repo || D.repo } : null;
+}
 // What each action a point asks for is drawn as: a Lucide icon and the name its tip gives.
 const ACTION_MARKS = { reply: ['reply', 'Reply'], review: ['eye', 'Review'], fix: ['wrench', 'Fix'], merge: ['merge', 'Merge'], close: ['circleX', 'Close'], look: ['info', 'Look'] };
 // A point's words with each bare #123 written in full, as owner/name#123, where the point names its repository: what
 // the lookups across repositories read, so the link, the gone mark and the fold all mean the same pull request.
-const pointWords = (point) => (ALL && point.repo ? point.text.replace(/(?<![\w&/.-])#(\d{2,5})\b/g, `${point.repo}#$1`) : point.text);
+function pointWords(point) {
+  const target = pointTarget(point);
+  const words = ALL && point.repo ? point.text.replace(/(?<![\w&/.-])#(\d{2,5})\b/g, `${point.repo}#$1`) : point.text;
+  // What the point is about leads the words, so it is the pull request the gone mark and the fold go by.
+  return target?.number ? `${ALL ? target.repo : ''}#${target.number} ${words}` : words;
+}
 // A point's mark: its action's, else the one computed from what its words name.
 function actionMark(point) {
   const [name, label] = ACTION_MARKS[point.action] || [];
@@ -1662,8 +1680,11 @@ function rankedLines(points, { note, held, agent, clear }) {
   const line = (point) => {
     const gone = pointGone(pointWords(point));
     const mark = gone ? stateMark('', [gone.how === 'closed' ? 'closed' : 'merge', `${gone.how === 'closed' ? 'Closed' : 'Merged'} since your agent wrote this line. Update the briefing for a fresh reading.`, gone.how]) : actionMark(point);
+    // The number of what the point is about follows its words, unless they already give it.
+    const target = pointTarget(point);
+    const about = target?.number && !new RegExp(`#${target.number}\\b`).test(point.text) ? ` <a href="${esc(target.url)}" target="_blank" rel="noopener">#${target.number}</a>` : '';
     const repo = !withRepo ? '' : point.repo ? `<a class="repo-tag" href="/${esc(point.repo)}/" data-tip="${esc(point.repo)}">${esc(point.repo.split('/')[1] ?? point.repo)}</a>` : '<span></span>';
-    return `<li class="${gone ? 'stale' : ''}"><span class="glyph">${mark}</span>${repo}<span class="said">${withFaces(linkify(point.text, point.repo))}${gone ? ` <span class="gone">${gone.how}${gone.at ? ' ' + day(gone.at) : ''}</span>` : ''}</span></li>`;
+    return `<li class="${gone ? 'stale' : ''}"><span class="glyph">${mark}</span>${repo}<span class="said">${withFaces(linkify(point.text, point.repo))}${about}${gone ? ` <span class="gone">${gone.how}${gone.at ? ' ' + day(gone.at) : ''}</span>` : ''}</span></li>`;
   };
   const list = points.length ? `<ul class="points${withRepo ? ' repos' : ''}">${points.map(line).join('')}</ul>` : '';
   const none = !points.length && clear ? `<p class="none">${esc(clear)}</p>` : '';
