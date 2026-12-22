@@ -166,12 +166,32 @@ kbd { display: inline-block; min-width: 18px; padding: 0 4px; border: 1px solid 
 .agent-note { padding: 0 16px 12px; }
 
 /* Briefing */
-.brief { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; gap: 14px 28px; padding: 16px 20px; }
-@media (max-width: 1040px) { .brief { grid-template-columns: minmax(0, 1fr); } }
+/* The stats lead the card at every width, then the points. The card is a container so the stats choose their columns by its
+   width, which stops at the page's measure, and not by the window's. */
+.brief { container-type: inline-size; padding: 16px 20px; }
+.brief .vitals { margin-bottom: 14px; }
 .brief h1 { font-size: 20px; font-weight: 600; letter-spacing: -0.01em; line-height: 1.25; max-width: 64ch; text-wrap: balance; }
-.points { display: grid; gap: 6px; margin-top: 10px; max-width: 78ch; }
-/* Each point leads with a mark for what it is about, in a column as wide as a state mark. One with no mark has a bullet there. */
-.points li { display: grid; grid-template-columns: 15px minmax(0, 1fr); gap: var(--mark-gap); color: var(--fg-2); }
+/* Points are ranked by their order: the first is drawn at full strength and the rest in the secondary colour. Each leads
+   with a mark, in a column as wide as a state mark: the action it asks for, else what it is about. One with neither has a
+   bullet there. Where a point names a repository (the view of all repositories) its name has a column of its own, which
+   the rows share through a subgrid so the text lines up. */
+.points { display: grid; grid-template-columns: 15px minmax(0, 1fr); gap: 6px var(--mark-gap); max-width: 110ch; }
+.points.repos { grid-template-columns: 15px fit-content(35%) minmax(0, 1fr); }
+.points li { display: grid; grid-column: 1 / -1; grid-template-columns: subgrid; color: var(--fg-2); }
+.points li:first-child { color: var(--fg); font-weight: 500; }
+.points li:first-child .act { color: var(--fg); }
+.points .act { color: var(--muted-fg); }
+.points .repo-tag { min-width: 0; padding-right: 6px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 400; }
+.points .none { margin: 0; color: var(--fg-2); }
+/* A long key or path with nowhere to break wraps inside its column, not past the card's edge. */
+.points .said { min-width: 0; overflow-wrap: anywhere; }
+/* A narrow card has no room for the names beside the text, so each goes on its own line above its point. */
+@container (max-width: 520px) {
+  .points.repos { grid-template-columns: 15px minmax(0, 1fr); }
+  .points.repos li > :nth-child(n + 2) { grid-column: 2; }
+  .points.repos li > span:nth-child(2):empty { display: none; }
+  .points.repos .repo-tag { justify-self: start; max-width: 100%; }
+}
 .points .glyph:empty::before { content: ""; width: 5px; height: 5px; background: var(--accent); border-radius: 1px; }
 /* A point whose pull request has merged since it was written is set back. Its merged mark's tip says why. */
 .points .stale .said { color: var(--muted-fg); text-decoration: line-through; }
@@ -179,9 +199,7 @@ kbd { display: inline-block; min-width: 18px; padding: 0 4px; border: 1px solid 
 .points .stale .said .av { opacity: 0.6; }
 /* What became of the pull request a crossed-out point names. An inline block, so the line through the point stops before it. */
 .points .gone { display: inline-block; margin-left: 6px; padding: 1px 6px; border: 1px solid var(--border); border-radius: 999px; font-size: 11.5px; white-space: nowrap; }
-/* A briefing too far out of date is folded under the computed headline. The vitals then sit at the top of the card, so
-   unfolding it does not move them. */
-.brief:has(.earlier) { align-items: start; }
+/* A briefing too far out of date is folded under a button. */
 .earlier { margin-top: 12px; max-width: 78ch; }
 .earlier .fold { display: flex; align-items: center; gap: 4px; padding: 0; border: 0; background: none; color: var(--muted-fg); font: inherit; font-size: 12.5px; cursor: pointer; }
 .earlier .fold:hover { color: var(--fg); }
@@ -195,8 +213,10 @@ kbd { display: inline-block; min-width: 18px; padding: 0 4px; border: 1px solid 
 .prov-row { display: flex; align-items: center; gap: 10px; margin-top: 12px; }
 .prov { display: flex; gap: 7px; color: var(--muted-fg); font-size: 12.5px; max-width: 78ch; }
 .prov .ic { color: var(--accent); margin-top: 2px; }
-.vitals { display: grid; grid-template-columns: repeat(4, minmax(150px, 1fr)); gap: 8px; align-content: start; }
-@media (max-width: 1040px) { .vitals { grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); } }
+/* Four across while the longest label fits on one line, then two by two, then one: never three with one left over. */
+.vitals { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 8px; align-content: start; }
+@container (max-width: 880px) { .vitals { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+@container (max-width: 380px) { .vitals { grid-template-columns: minmax(0, 1fr); } }
 .vital { display: grid; gap: 1px; padding: 10px 12px; border: 1px solid var(--border); border-radius: 8px; background: var(--card); text-align: left; cursor: pointer; }
 .vital:hover { background: var(--muted); }
 .vital .k { display: flex; align-items: center; gap: 6px; font-size: 12px; color: var(--muted-fg); font-weight: 500; }
@@ -900,6 +920,8 @@ const PATHS = {
   users: '<path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M22 21v-2a4 4 0 0 0-3-3.87M16 3.13a4 4 0 0 1 0 7.75"/>',
   down: '<path d="m6 9 6 6 6-6"/>',
   right: '<path d="m9 18 6-6-6-6"/>',
+  reply: '<polyline points="9 17 4 12 9 7"/><path d="M20 18v-2a4 4 0 0 0-4-4H4"/>',
+  wrench: '<path d="M14.7 6.3a1 1 0 0 0 0 1.4l1.6 1.6a1 1 0 0 0 1.4 0l3.106-3.105c.32-.322.863-.22.983.218a6 6 0 0 1-8.259 7.057l-7.91 7.91a1 1 0 0 1-2.999-3l7.91-7.91a6 6 0 0 1 7.057-8.259c.438.12.54.662.219.984z"/>',
   info: '<circle cx="12" cy="12" r="10"/><path d="M12 16v-4M12 8h.01"/>',
   hourglass: '<path d="M5 22h14M5 2h14M17 22v-4.172a2 2 0 0 0-.586-1.414L12 12l-4.414 4.414A2 2 0 0 0 7 17.828V22M7 2v4.172a2 2 0 0 0 .586 1.414L12 12l4.414-4.414A2 2 0 0 0 17 6.172V2"/>',
 };
@@ -1032,11 +1054,12 @@ const infoText = (key, text) => {
   return '';
 };
 
-function linkify(text) {
+// repo is the repository a bare #123 belongs to, where the line's point names one across repositories.
+function linkify(text, repo = '') {
   return esc(text)
     // Across repositories a pull request is named in full, as owner/name#123 is on GitHub.
     .replace(/\b([\w.-]+\/[\w.-]+)#(\d+)\b/g, (match, repo, number) => { const pr = ALL && X.open.find((p) => keyOf(p.repo, 'pr:' + p.number) === keyOf(repo, 'pr:' + number)); return pr ? prLink(pr, match) : match; })
-    .replace(/(?<!&)#(\d{2,5})\b/g, (match, number) => { const pr = X.byNum.get(Number(number)); return pr ? prLink(pr, match) : match; })
+    .replace(/(?<!&)#(\d{2,5})\b/g, (match, number) => { const pr = ALL && repo ? X.open.find((p) => keyOf(p.repo, 'pr:' + p.number) === keyOf(repo, 'pr:' + number)) : X.byNum.get(Number(number)); return pr ? prLink(pr, match) : match; })
     // An issue the tracker told of links to itself and says where it is. Any other key is linked when context.json says where issues live.
     .replace(/\b[A-Z]{2,6}-\d+\b/g, (match) => {
       const issue = X.issueByKey.get(match);
@@ -1486,7 +1509,7 @@ const toStale = (prs, style = '') => (prs.some(isStale) ? `<button type="button"
 /* ---------- bar and briefing ---------- */
 // The most characters the owner filter's buttons hold, All included, and still fit beside its label in a 375 px window.
 const OWNER_BUTTONS_FIT = 28;
-// How many items need the viewer: the count on the Focus tab and in the browser's tab. Across repositories it waits until both parts are in, as the headline does.
+// How many items need the viewer: the count on the Focus tab and in the browser's tab. Across repositories it waits until both parts are in, as the all-clear line does.
 const needCount = () => (ALL && (!X.prsIn || !X.notifsIn) ? 0 : X.queue.filter((item) => item.tier === 'act' && !clearedAs(item)).length);
 
 function bar() {
@@ -1547,25 +1570,27 @@ function briefing() {
       : { go: 'pulse:ship', glyph: 'tag', label: 'Releases', value: 'None', tone: '', note: 'Never published one' },
   ];
   // Pulse opens on what the team is doing, and Stale on what nobody is; the points are about the viewer's own queue.
-  // The agent writes a headline for Focus and for Pulse. Stale's is counted.
+  // The agent writes a headline for Pulse. Stale's is counted, and Focus has none: its card is the stats and the ranked points.
   const onPulse = state.tab === 'pulse', onFocus = state.tab === 'focus';
   const stale = [[X.open.filter(isStale).length, 'open pull request'], [staleIssuesOf().length, 'issue in progress', 'issues in progress']].filter(([n]) => n);
   const computed = onPulse ? (X.merged.length ? `${plural(X.merged.length, 'pull request')} merged in the last 30 days.` : X.mergedIn ? 'Nothing merged in the last 30 days.' : STILL)
     : !onFocus ? (stale.length ? `${stale.map((counted) => plural(...counted)).join(' and ')} ${stale.length === 1 && stale[0][0] === 1 ? 'has' : 'have'} had no activity in ${STALE_DAYS} days.` : `Nothing open has gone ${STALE_DAYS} days without activity.`)
-    : acts.length ? `${acts.length} ${acts.length === 1 ? 'thing needs' : 'things need'} you.` : 'Nothing needs you right now.';
+    : '';
   return `<section class="card brief" aria-label="Briefing">
-    <div>${briefLines((onPulse ? B.pulse : onFocus ? B.headline : '') || computed, onFocus ? B.points || [] : [], { computed })}</div>
     ${vitalButtons(vitals)}
+    ${briefLines(onFocus ? '' : (onPulse ? B.pulse : '') || computed, onFocus ? B.points || [] : [], { computed, clear: onFocus && !acts.length ? 'Nothing needs you right now.' : '' })}
   </section>`;
 }
 
-// The agent's headline and points, then the line that says which lines it wrote and the button that has it write
-// them again. A repository page and the view of all repositories draw the same top card with them.
-// note goes under the headline, and held says why the agent's headline is not the one shown.
+// The ranked points, or a headline on Pulse and Stale, then the line that says when the agent wrote them and the
+// button that has it write them again. A repository page and the view of all repositories draw the same card.
+// note goes under the headline or points, and held says why the agent's points are not shown. clear is the line for
+// when no points are drawn and nothing needs the viewer; with a queue, the stat says it.
 // A briefing ages in three steps. A point whose pull request has merged or closed since is crossed out. Once anything
-// it was written from has changed, the line under it says what. And when that is far too much (status says so), or the
-// pull request its headline names is done, the computed headline leads and the briefing folds away under it.
-function briefLines(headline, points, { note = '', held = '', agent = true, computed = '' } = {}) {
+// it was written from has changed, the line under it says what. And when that is far too much (status says so), or
+// every point's pull request is done, the points fold away under a button. Pulse's headline folds the same way.
+function briefLines(headline, points, { note = '', held = '', agent = true, computed = '', clear = '' } = {}) {
+  if (!headline) return rankedLines(points.map(pointOf), { note, held, agent, clear });
   // Status is polled apart from the briefing, so what it says changed counts only for the briefing shown.
   const drift = B.writtenAt && S.briefingAt === B.writtenAt ? S.briefingDrift : null;
   const since = drift ? ` ${plural(drift.count, 'change')} since: ${linkify(drift.changes.join(', '))}${drift.more ? `, and ${drift.more} more` : ''}.` : '';
@@ -1581,8 +1606,8 @@ function briefLines(headline, points, { note = '', held = '', agent = true, comp
     return `<li class="${gone ? 'stale' : ''}"><span class="glyph">${mark}</span><span class="said">${withFaces(linkify(point))}${gone ? ` <span class="gone">${gone.how}${gone.at ? ' ' + day(gone.at) : ''}</span>` : ''}</span></li>`;
   };
   const list = points.length ? `<ul class="points">${points.map(line).join('')}</ul>` : '';
-  const button = S.canBrief ? `<button type="button" class="btn ${fold || drift?.due || points.some(pointStale) ? 'primary' : ''}" ${act('brief')} ${S.briefing || lost ? 'disabled' : ''} data-tip="${S.briefing && S.briefingAuto ? 'gh hud started this itself, because enough has changed since the last briefing (--auto-briefing). It takes a minute or two and counts toward your Claude usage.' : 'Runs Claude Code to read this page\'s collection and rewrite the lines marked with a spark. It takes a minute or two and counts toward your Claude usage.'}">${S.briefing ? '<span class="spin"></span>Writing briefing…' : 'Update briefing'}</button>` : '';
-  const failed = S.briefingError && !S.briefing ? ` <span data-tip="${esc(S.briefingError)}${S.briefingAuto ? ' (gh hud started this one itself, with --auto-briefing, and will wait longer before the next. Update briefing tries again now.)' : ''}">The last ${S.briefingAuto ? 'automatic ' : ''}update failed.</span>` : '';
+  const button = briefButton(fold || drift?.due || points.some(pointStale));
+  const failed = briefFailed();
   if (fold) {
     const open = state.open.has('earlier');
     const why = since || ` The pull request its headline names ${done.how === 'closed' ? 'closed' : 'merged'} since.`;
@@ -1603,6 +1628,67 @@ function briefLines(headline, points, { note = '', held = '', agent = true, comp
       ${agent ? `<div class="prov-row" role="status">
         ${button}
         <p class="prov">${spark()}<span>${wrote}${failed}</span></p>
+      </div>` : ''}`;
+}
+// The button that has the agent write the briefing again, primary when it is due, and the note when the last try failed.
+function briefButton(primary) {
+  return S.canBrief ? `<button type="button" class="btn ${primary ? 'primary' : ''}" ${act('brief')} ${S.briefing || lost ? 'disabled' : ''} data-tip="${S.briefing && S.briefingAuto ? 'gh hud started this itself, because enough has changed since the last briefing (--auto-briefing). It takes a minute or two and counts toward your Claude usage.' : 'Runs Claude Code to read this page\'s collection and rewrite the lines marked with a spark. It takes a minute or two and counts toward your Claude usage.'}">${S.briefing ? '<span class="spin"></span>Writing briefing…' : 'Update briefing'}</button>` : '';
+}
+function briefFailed() {
+  return S.briefingError && !S.briefing ? ` <span data-tip="${esc(S.briefingError)}${S.briefingAuto ? ' (gh hud started this one itself, with --auto-briefing, and will wait longer before the next. Update briefing tries again now.)' : ''}">The last ${S.briefingAuto ? 'automatic ' : ''}update failed.</span>` : '';
+}
+// A point as {action, text, repo}, whether it was saved as an object or, before points had an action, as a string.
+const pointOf = (point) => (typeof point === 'string' ? { action: '', text: point, repo: '' } : { action: '', repo: '', ...point });
+// What each action a point asks for is drawn as: a Lucide icon and the name its tip gives.
+const ACTION_MARKS = { reply: ['reply', 'Reply'], review: ['eye', 'Review'], fix: ['wrench', 'Fix'], merge: ['merge', 'Merge'], close: ['circleX', 'Close'], look: ['info', 'Look'] };
+// A point's words with each bare #123 written in full, as owner/name#123, where the point names its repository: what
+// the lookups across repositories read, so the link, the gone mark and the fold all mean the same pull request.
+const pointWords = (point) => (ALL && point.repo ? point.text.replace(/(?<![\w&/.-])#(\d{2,5})\b/g, `${point.repo}#$1`) : point.text);
+// A point's mark: its action's, else the one computed from what its words name.
+function actionMark(point) {
+  const [name, label] = ACTION_MARKS[point.action] || [];
+  return name ? `<span class="st act" role="img" aria-label="${label}" data-tip="${label}">${icon(name, 15)}</span>` : pointMark(pointWords(point));
+}
+
+// The card's points for Focus, on either page, ranked by their order.
+function rankedLines(points, { note, held, agent, clear }) {
+  const drift = B.writtenAt && S.briefingAt === B.writtenAt ? S.briefingDrift : null;
+  const since = drift ? ` ${plural(drift.count, 'change')} since: ${linkify(drift.changes.join(', '))}${drift.more ? `, and ${drift.more} more` : ''}.` : '';
+  const fold = Boolean(B.writtenAt && agent && (drift?.far || (points.length && points.every((point) => pointGone(pointWords(point))))));
+  // ago() measures from the collection, which a briefing is usually newer than, so its age is measured from now.
+  const when = B.writtenAt ? `<span data-tip="${esc(`${day(B.writtenAt)}, ${clock(B.writtenAt)}`)}">${span(Math.max(0, Date.now() - ts(B.writtenAt)))} ago</span>` : '';
+  const ranked = B.writtenAt ? `Your agent ranked the points ${when}.${since}${held ? ' ' + held : ''}` : S.canBrief ? 'No briefing yet. Your agent can add its reading here.' : (ALL ? 'No briefing yet. Run <span class="mono">claude mcp add gh-hud-all -- gh hud mcp --all</span>, then ask your agent to update gh hud and its reading appears here.' : 'No briefing yet. Ask your agent to update gh hud and its reading appears here.');
+  const withRepo = ALL && points.some((point) => point.repo);
+  const line = (point) => {
+    const gone = pointGone(pointWords(point));
+    const mark = gone ? stateMark('', [gone.how === 'closed' ? 'closed' : 'merge', `${gone.how === 'closed' ? 'Closed' : 'Merged'} since your agent wrote this line. Update the briefing for a fresh reading.`, gone.how]) : actionMark(point);
+    const repo = !withRepo ? '' : point.repo ? `<a class="repo-tag" href="/${esc(point.repo)}/" data-tip="${esc(point.repo)}">${esc(point.repo.split('/')[1] ?? point.repo)}</a>` : '<span></span>';
+    return `<li class="${gone ? 'stale' : ''}"><span class="glyph">${mark}</span>${repo}<span class="said">${withFaces(linkify(point.text, point.repo))}${gone ? ` <span class="gone">${gone.how}${gone.at ? ' ' + day(gone.at) : ''}</span>` : ''}</span></li>`;
+  };
+  const list = points.length ? `<ul class="points${withRepo ? ' repos' : ''}">${points.map(line).join('')}</ul>` : '';
+  const none = !points.length && clear ? `<p class="none">${esc(clear)}</p>` : '';
+  const button = briefButton(fold || drift?.due || points.some((point) => pointGone(pointWords(point))));
+  const failed = briefFailed();
+  if (fold) {
+    const open = state.open.has('earlier');
+    const why = since || (points.length ? ' Every pull request it names has closed or merged since.' : '');
+    // A briefing with no points has nothing to open, so it has no button: only the line that says it is out of date.
+    return `${note}
+      ${none}
+      <div class="prov-row" role="status">
+        ${button}
+        <p class="prov">${icon('clock', 14)}<span>Your agent's briefing from <span data-tip="${esc(clock(B.writtenAt))}">${day(B.writtenAt)}</span> is out of date.${why}${failed}</span></p>
+      </div>
+      ${points.length ? `<div class="earlier">
+        <button type="button" class="fold" ${act('toggle', 'earlier')} aria-expanded="${open}">${icon('right', 13)}Earlier briefing</button>
+        ${open ? list : ''}
+      </div>` : ''}`;
+  }
+  return `${note}
+      ${list}${none}
+      ${agent ? `<div class="prov-row" role="status">
+        ${button}
+        <p class="prov">${spark()}<span>${ranked}${failed}</span></p>
       </div>` : ''}`;
 }
 // The mark that leads one of the agent's points is computed from what the point names, in the marks the rows use:
@@ -1657,7 +1743,7 @@ function withFaces(html) {
 const CI_GLYPH = { good: 'issueDone', bad: 'circleX' };
 const vitalButtons = (vitals) => `<div class="vitals">${vitals.map((v) => `<button type="button" class="vital" ${act('go', v.go)}><span class="k"><span class="vi ${v.tone}">${icon(v.glyph === 'ci' ? CI_GLYPH[v.tone] || 'clock' : v.glyph, 13)}</span>${v.label}</span><span class="v">${v.value}</span><span class="n">${esc(v.note)}</span></button>`).join('')}</div>`;
 
-// The agent writes its briefing of all repositories across every owner, so its headline, points and line on the
+// The agent writes its briefing of all repositories across every owner, so its points and line on the
 // inbox describe the whole view and are kept for it. Its notes on single rows hold under any owner.
 const wholeView = () => !ALL || !X.owner;
 
@@ -1816,7 +1902,7 @@ function homeChoice() {
   </section>`;
 }
 
-// The view of all repositories: the agent's briefing of every repository, over a headline and vitals computed from what is in view.
+// The view of all repositories: the vitals computed from what is in view, then the agent's ranked points across every repository.
 function homeBrief() {
   const acts = X.queue.filter((item) => item.tier === 'act' && !clearedAs(item));
   const where = [...new Set(acts.map((item) => (item.pr || item.notif).repo))];
@@ -1831,10 +1917,6 @@ function homeBrief() {
     { go: 'focus:work', glyph: 'pr', label: 'Your open pull requests', ...(X.prsIn ? { value: mine.length, tone: '', note: held ? `${held} held up` : mine.length ? 'None held up' : 'None open' } : pending) },
     { go: 'focus:inbox', glyph: 'bell', label: 'Unread notifications', ...(X.notifsIn ? { value: unread.length, tone: '', note: `${unread.filter((n) => n.reason !== 'subscribed').length} about you` } : pending) },
   ];
-  // Until both parts are in, a count would be part of the answer, so the headline waits as the Need you vital does.
-  const headline = !X.prsIn || !X.notifsIn ? STILL
-    : acts.length ? `${acts.length} ${acts.length === 1 ? 'thing needs' : 'things need'} you${where.length > 1 ? ` in ${where.length} repositories` : ` in ${X.label(where[0])}`}.`
-    : X.owner ? `Nothing needs you in ${X.owner}'s repositories.` : 'Nothing needs you right now.';
   // GitHub's search returns a thousand results at most, and only the newest part of a long inbox is read.
   // Pull requests the search found and GitHub would not let gh read are left out, most often in an organization that
   // requires SAML single sign-on gh is not authorized for. GitHub's way back for an OAuth app such as gh's login is a
@@ -1842,17 +1924,19 @@ function homeBrief() {
   // under Configure SSO instead.
   const unreadable = D.unreadable > 0 && `${plural(D.unreadable, 'pull request')} could not be read, likely in an organization that requires single sign-on: sign in at github.com/orgs/<organization>/sso and, if they stay hidden, sign gh in again.`;
   const capped = [D.capped?.prs && 'GitHub found more pull requests than its search returns, so some may be missing.', D.capped?.notifications && 'Only the newest of your notifications were read.', unreadable].filter(Boolean).join(' ');
-  // Under one owner the computed headline stands, and the agent's points wait for All.
+  // Under one owner the agent's points wait for All.
   const whole = wholeView();
-  const forAll = !whole && (B.headline || B.points.length) ? 'Its headline and points cover every owner, so they show under All.' : '';
+  const forAll = !whole && B.points.length ? 'Its points cover every owner, so they show under All.' : '';
+  // Until both parts are in, a count would be part of the answer, so the all-clear line waits as the Need you vital does.
+  const clear = !X.prsIn || !X.notifsIn || acts.length ? '' : X.owner ? `Nothing needs you in ${X.owner}'s repositories.` : 'Nothing needs you right now.';
   return `<section class="card brief" aria-label="What needs you">
-    <div>${briefLines((whole && B.headline) || headline, whole ? B.points : [], {
+    ${vitalButtons(vitals)}
+    ${briefLines('', whole ? B.points : [], {
       note: capped ? `<p class="prov"><span>${esc(capped)}</span></p>` : '',
       held: forAll,
       agent: homeBriefs,
-      computed: headline,
-    })}</div>
-    ${vitalButtons(vitals)}
+      clear,
+    })}
   </section>`;
 }
 
