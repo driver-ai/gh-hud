@@ -93,7 +93,8 @@ h1, h2, h3 { text-wrap: balance; }
 .head, .nav { --edge: max(20px, calc((100% - 1320px) / 2 + 20px)); display: flex; align-items: center; background: var(--card); }
 .head { gap: 8px 20px; padding: 14px var(--edge) 6px; }
 .brand { display: flex; align-items: center; gap: 8px; min-width: 0; font-size: 15px; }
-.brand .mark { display: grid; place-items: center; flex: none; width: 24px; height: 24px; border-radius: 6px; background: var(--fg); color: var(--card); }
+.brand .mark, .brand .mark:hover { display: grid; place-items: center; flex: none; width: 24px; height: 24px; border-radius: 6px; background: var(--fg); color: var(--card); }
+.brand .mark:focus-visible { border-radius: 6px; }
 /* The repository's name is the control that switches repository. Its border and padding are taken back from the gap before it, so the name sits where plain text would, and it is no taller than the mark beside it. */
 .brand .repo { gap: 3px; min-width: 0; height: 24px; margin-left: -5px; padding: 0 5px 0 4px; font-family: var(--mono); font-weight: 400; }
 .brand .btn.repo[aria-expanded="true"] { background: var(--hover); color: var(--fg); }
@@ -1508,7 +1509,7 @@ function bar() {
         : `<select class="pick-owner" data-change="owner" data-fk="owner-list" aria-labelledby="owner-lbl">${['', ...X.owners].map((owner) => `<option value="${esc(owner)}"${X.owner === owner ? ' selected' : ''}>${owner ? esc(owner) : 'All'}</option>`).join('')}</select>`}
     </div>`;
   return `<header class="head">
-    <div class="brand"><span class="mark">${icon('pulse', 15)}</span><strong>HUD</strong><span class="repo-slot"></span></div>
+    <div class="brand"><a class="mark" href="/" data-fk="home" aria-label="All repositories">${icon('pulse', 15)}</a><strong>HUD</strong><span class="repo-slot"></span></div>
     <div class="bar-right">
       <span class="lbl stamp ${phase ? 'has-phase' : ''}" role="status" data-tip="${esc(lost ? 'This tab cannot reach gh hud, so what you clear here is not saved or sent to GitHub. If gh hud started again, open the address it printed.' : S.syncing ? 'Collecting from GitHub again. The page shows the last collection until the new one replaces it.' : S.error ? `The last update failed: ${S.error}` : 'Everything on this page is computed from one collection. Ages are measured from it. Reload the page to collect again.')}">${S.syncing && !lost ? '<span class="spin"></span>' : ''}<span>${phase ? `${phase}<span class="sep"> · </span>` : ''}<span class="day">${day(D.generatedAt)}, </span><span class="time">${clock(D.generatedAt)}</span></span></span>
     </div>
@@ -3009,7 +3010,7 @@ function showChoice(heading, note, offer = '') {
   // A reload the page gave itself ends here, so the next repository chosen in this tab is arrived at, not reloaded.
   sessionStorage.removeItem('hud-scroll');
   if (menuOpen()) menuEl.hidePopover();
-  app.innerHTML = `<header class="head alone"><div class="brand"><span class="mark">${icon('pulse', 15)}</span><strong>HUD</strong></div></header>
+  app.innerHTML = `<header class="head alone"><div class="brand"><a class="mark" href="/" data-fk="home" aria-label="All repositories">${icon('pulse', 15)}</a><strong>HUD</strong></div></header>
   <main class="wrap"><section class="card choice" aria-labelledby="choice-h">
     <div class="card-h"><h1 id="choice-h">${heading}</h1></div>
     <p class="card-sub">${esc(note)}</p>

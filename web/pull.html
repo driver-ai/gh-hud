@@ -658,7 +658,7 @@ function ledger() {
 function head() {
   const pr = S.pull;
   $('#head').innerHTML =
-    '<a class="brand-mark" href="' + HOME + '" aria-label="gh hud"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"><path d="M3 12h1M7.5 6v12M12 9v6M16.5 4v16M21 11v2"/></svg></a>' +
+    '<a class="brand-mark" href="/" aria-label="All repositories"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"><path d="M3 12h1M7.5 6v12M12 9v6M16.5 4v16M21 11v2"/></svg></a>' +
     '<nav class="crumbs"><a href="' + HOME + '">' + esc(REPO) + '</a><span class="sep">/</span><span class="no">#' + esc(NUMBER) + '</span>' + (pr ? '<b>' + esc(pr.title) + '</b>' : '') + '</nav><span style="flex:1"></span>' +
     (pr && S.view === 'tour' ? '<button class="btn ghost" id="toPr">' + ic('back') + 'Pull request</button>' : '') +
     (pr && S.view === 'pr' && hasWalk() && !S.status.making ? '<button class="btn" id="toTour">Walkthrough' + ic('right') + '</button>' : '') +
