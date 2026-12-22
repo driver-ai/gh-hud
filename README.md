@@ -108,7 +108,7 @@ The page is compiled into the binary, so an agent cannot change how it looks. It
 
 With [Claude Code](https://claude.com/claude-code) installed, the briefing at the top of the dashboard has an **Update briefing** button. It runs `claude` once, without a terminal, giving it those two tools and nothing else. That takes a minute or two and counts toward your Claude usage, so it only runs when you click. `--briefing-model sonnet` picks the model it uses.
 
-A briefing does not change until it is written again, so the page says how it has aged. A point whose pull request has merged or closed since is crossed out. The line under the points says how long ago the agent wrote them and what has changed since, such as a review asked of you or new notifications about you. When a lot has changed, or the pull request the headline names is done, the computed headline leads instead and the briefing folds away under **Earlier briefing**. None of this runs an agent: it compares the collection with what the briefing was written from.
+A briefing does not change until it is written again, so the page says how it has aged. A point whose pull request has merged or closed since is crossed out. The line under the points says how long ago the agent wrote them and what has changed since, such as a review asked of you or new notifications about you. When a lot has changed, or the pull request every point names is done, the briefing folds away under **Earlier briefing** and the card says it is out of date. None of this runs an agent: it compares the collection with what the briefing was written from.
 
 `gh hud --auto-briefing` lets the dashboard start that run itself. It is off unless you ask for it, and it is held back so that it does not spend your usage on a briefing nobody reads:
 
@@ -125,7 +125,7 @@ claude mcp add gh-hud -- gh hud mcp
 
 Then ask your agent to "update gh hud". An open dashboard picks the briefing up within twenty seconds.
 
-The All repositories page has a briefing of its own, written the same way: Update briefing there runs `claude` with `gh hud mcp --all`, whose two tools describe and save the view of all repositories instead of one. That briefing is a headline, up to four points naming the repository where it is not obvious, a note on why each item matters, a one-sentence summary of each open pull request, and a reading of your notifications. What you marked Done or Snoozed is left out of what the agent reads. `gh hud digest --all` prints what it reads, and `claude mcp add gh-hud-all -- gh hud mcp --all` adds that server to your own agent.
+The All repositories page has a briefing of its own, written the same way: Update briefing there runs `claude` with `gh hud mcp --all`, whose two tools describe and save the view of all repositories instead of one. That briefing is up to four points, ranked by their order, each with the action it asks of you (reply, review, fix, merge, close or look) and the repository it is about, a note on why each item matters, a one-sentence summary of each open pull request, and a reading of your notifications. What you marked Done or Snoozed is left out of what the agent reads. `gh hud digest --all` prints what it reads, and `claude mcp add gh-hud-all -- gh hud mcp --all` adds that server to your own agent.
 
 ## A pull request as a walkthrough
 
