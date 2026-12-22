@@ -27,7 +27,7 @@ To update it: call hud_digest, decide what most needs the viewer, then call hud_
 
 The reader is looking across repositories. Say which thing matters first and why, and name the repository when the title does not make it obvious. In points and inbox write a pull request as owner/name#123: the page turns one that is a pull request in the digest into a link, and a bare #123 could be in any repository. Group what belongs together across repositories, such as the same change in several of them or one person waiting on the viewer in more than one place, rather than going through them one by one. A review asked of the viewer by name comes before one asked only of their team.
 
-points are up to 4 open things that need the viewer, most urgent first. Their order is their rank: the page draws the first one strongest. Each has an action, the one thing the viewer should do: reply, review, fix, merge, close or look. The page draws the action as a mark in front of the line, so text names the thing and does not repeat the verb: write "Retry limit on webhook delivery #123", not "Review #123, which adds a retry limit". Do not write a headline. Set repo to the owner/name of the repository a point is about, and then text does not repeat it.
+points are up to 4 open things that need the viewer, most urgent first. Their order is their rank: the page draws the first one strongest. Each has an action, the one thing the viewer should do: reply, review, fix, merge, close or look. The page draws the action as a mark in front of the line, so text names the thing and does not repeat the verb: write "Retry limit on webhook delivery #123", not "Review #123, which adds a retry limit". Do not write a headline. Set repo to the owner/name of the repository a point is about, and then text does not repeat it. Choose reply when someone is waiting on the viewer's words, such as a mention or a question. Set ref to the digest id of the pull request or notification a point is about, such as owner/name|pr:123: the page links the point to it, so text does not copy its title or the issue key in it.
 
 Write for someone scanning. Every line is shown on a single line and cut off past its limit. Say what to do or what is notable, not what the page already shows (titles, counts, ages). Never mention work that is already merged or finished, or a notification about a pull request or issue that is closed or merged, in points: those are for what is still open and needs the viewer.
 
@@ -176,7 +176,7 @@ func buildAllDigest(snapshot *AllSnapshot, marks map[string]map[string]json.RawM
 
 type allBriefingInput struct {
 	Headline string                  `json:"headline,omitempty" jsonschema:"no longer shown on the page: leave it out"`
-	Points   []briefingPoint         `json:"points,omitempty" jsonschema:"up to 4 open things that need the viewer, most urgent first; their order is their rank. Each has an action, a text of at most 120 characters, and the repo it is about as owner/name"`
+	Points   []briefingPoint         `json:"points,omitempty" jsonschema:"up to 4 open things that need the viewer, most urgent first; their order is their rank. Each has an action, a text of at most 120 characters, the repo it is about as owner/name, and a ref: the digest id of the pull request or notification it is about, such as owner/name|pr:123"`
 	Items    map[string]briefingItem `json:"items,omitempty" jsonschema:"keyed by an id from the digest, such as owner/name|pr:123 or owner/name|notif:456"`
 	Summary  map[string]string       `json:"summaries,omitempty" jsonschema:"keyed by an id from openPullRequestsToSummarize: what it changes and why in one sentence that does not repeat the title, leading with whatever blocks its merge, at most 120 characters"`
 	Inbox    string                  `json:"inbox,omitempty" jsonschema:"one reading of the notifications, at most 170 characters"`
@@ -224,6 +224,7 @@ func checkAllBriefing(in allBriefingInput, snapshot *AllSnapshot) []string {
 	for _, n := range snapshot.Notifications {
 		known[allID(n.Repo, "notif:"+n.ID)] = true
 	}
+	problems = append(problems, checkPointRefs(in.Points, known, "owner/name|pr:123")...)
 	for _, id := range sortedIDs(in.Items) {
 		if !known[id] {
 			problems = append(problems, fmt.Sprintf("items[%q] is not an open item in the digest: use an id as the digest gives it, such as owner/name|pr:123", id))

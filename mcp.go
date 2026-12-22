@@ -19,7 +19,7 @@ const mcpInstructions = `gh hud shows one person a dashboard for a GitHub reposi
 
 To update it: call hud_digest, decide what most needs the viewer, then call hud_save_briefing once. Do not call GitHub yourself for this, and do not produce HTML or a page: the dashboard renders your briefing.
 
-points are up to 4 open things that need the viewer, most urgent first. Their order is their rank: the page draws the first one strongest. Each has an action, the one thing the viewer should do: reply, review, fix, merge, close or look. The page draws the action as a mark in front of the line, so text names the thing and does not repeat the verb: write "Retry limit on webhook delivery #123", not "Review #123, which adds a retry limit". Do not write a headline for Focus.
+points are up to 4 open things that need the viewer, most urgent first. Their order is their rank: the page draws the first one strongest. Each has an action, the one thing the viewer should do: reply, review, fix, merge, close or look. The page draws the action as a mark in front of the line, so text names the thing and does not repeat the verb: write "Retry limit on webhook delivery #123", not "Review #123, which adds a retry limit". Do not write a headline for Focus. Choose reply when someone is waiting on the viewer's words, such as a mention or a question. Set ref to the digest id of the pull request or notification a point is about, such as pr:123 or notif:456: the page links the point to it, so text does not copy its title or the issue key in it.
 
 Write for someone scanning. Every line is shown on a single line and cut off past its limit. Say what to do or what is notable, not what the dashboard already shows (titles, counts, ages). Never mention work that is already merged or finished in points: those are for what is still open and needs the viewer.
 
@@ -82,7 +82,7 @@ type briefingStream struct {
 
 type briefingInput struct {
 	Headline string                      `json:"headline,omitempty" jsonschema:"no longer shown on the Focus tab: leave it out"`
-	Points   []briefingPoint             `json:"points,omitempty" jsonschema:"up to 4 open things that need the viewer, most urgent first; their order is their rank. Each has an action and a text of at most 120 characters; refer to pull requests as #123"`
+	Points   []briefingPoint             `json:"points,omitempty" jsonschema:"up to 4 open things that need the viewer, most urgent first; their order is their rank. Each has an action, a text of at most 120 characters, and a ref: the digest id of the pull request or notification it is about, such as pr:123"`
 	Pulse    string                      `json:"pulse,omitempty" jsonschema:"one sentence opening the Pulse tab: what the team is mostly working on this week, at most 140 characters"`
 	Items    map[string]briefingItem     `json:"items,omitempty" jsonschema:"keyed by an id from the digest, such as pr:123 or notif:456"`
 	People   map[string]string           `json:"people,omitempty" jsonschema:"keyed by login from the digest: what that person is working on, at most 90 characters"`
@@ -122,10 +122,25 @@ type storedBriefing struct {
 // briefingPoint is one open thing that needs the viewer. Its place in the
 // list is its rank. Action is what the viewer should do about it, which the
 // page draws as a mark; Repo is used only by the view of all repositories.
+// Ref is the digest's id for the pull request or notification the point is
+// about, which the page links the point to, so a point about a pull request
+// leads there and not to whatever its words happen to name.
 type briefingPoint struct {
 	Action string `json:"action,omitempty"`
 	Text   string `json:"text"`
 	Repo   string `json:"repo,omitempty"`
+	Ref    string `json:"ref,omitempty"`
+}
+
+// checkPointRefs returns the points whose ref is not an id the digest gave.
+func checkPointRefs(points []briefingPoint, known map[string]bool, example string) []string {
+	problems := []string{}
+	for index, point := range points {
+		if point.Ref != "" && !known[point.Ref] {
+			problems = append(problems, fmt.Sprintf("points[%d].ref %q is not an open item in the digest: use an id as the digest gives it, such as %s, or leave it out", index, point.Ref, example))
+		}
+	}
+	return problems
 }
 
 // pointActions is the set of actions a point may ask for.
@@ -193,6 +208,7 @@ func checkBriefing(in briefingInput, snapshot *Snapshot) []string {
 	for _, notification := range snapshot.Notifications {
 		known["notif:"+notification.ID] = true
 	}
+	problems = append(problems, checkPointRefs(in.Points, known, "pr:123")...)
 	ids := make([]string, 0, len(in.Items))
 	for id := range in.Items {
 		ids = append(ids, id)
