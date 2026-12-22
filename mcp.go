@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"os"
+	"slices"
 	"sort"
 	"strings"
 	"sync"
@@ -18,7 +19,9 @@ const mcpInstructions = `gh hud shows one person a dashboard for a GitHub reposi
 
 To update it: call hud_digest, decide what most needs the viewer, then call hud_save_briefing once. Do not call GitHub yourself for this, and do not produce HTML or a page: the dashboard renders your briefing.
 
-Write for someone scanning. Every line is shown on a single line and cut off past its limit. Say what to do or what is notable, not what the dashboard already shows (titles, counts, ages). Never mention work that is already merged or finished in headline or points: those are for what is still open and needs the viewer.
+points are up to 4 open things that need the viewer, most urgent first. Their order is their rank: the page draws the first one strongest. Each has an action, the one thing the viewer should do: reply, review, fix, merge, close or look. The page draws the action as a mark in front of the line, so text names the thing and does not repeat the verb: write "Retry limit on webhook delivery #123", not "Review #123, which adds a retry limit". Do not write a headline for Focus.
+
+Write for someone scanning. Every line is shown on a single line and cut off past its limit. Say what to do or what is notable, not what the dashboard already shows (titles, counts, ages). Never mention work that is already merged or finished in points: those are for what is still open and needs the viewer.
 
 summaries say in one sentence what each open pull request in openPullRequestsToSummarize changes and why, from its description, so the viewer knows what it is without opening it. Do not restate the title: add what it leaves out, such as the cause, the effect or the approach. When something stands between it and merging, lead with that: the pull request in stackedOn, items under "Still to do", a "do not merge" note, a decision left open, or a step someone must do by hand before or after merging. Claim only what the description says: keep its hedges ("likely", "unproven"), and do not call something opt-in, a replacement or a fix unless it says so. Leave out any whose description says nothing the title does not.
 
@@ -78,8 +81,8 @@ type briefingStream struct {
 }
 
 type briefingInput struct {
-	Headline string                      `json:"headline" jsonschema:"one sentence opening the Focus tab: what needs the viewer now, at most 140 characters"`
-	Points   []string                    `json:"points,omitempty" jsonschema:"up to 4 open things that need the viewer, most urgent first, at most 120 characters each; refer to pull requests as #123"`
+	Headline string                      `json:"headline,omitempty" jsonschema:"no longer shown on the Focus tab: leave it out"`
+	Points   []briefingPoint             `json:"points,omitempty" jsonschema:"up to 4 open things that need the viewer, most urgent first; their order is their rank. Each has an action and a text of at most 120 characters; refer to pull requests as #123"`
 	Pulse    string                      `json:"pulse,omitempty" jsonschema:"one sentence opening the Pulse tab: what the team is mostly working on this week, at most 140 characters"`
 	Items    map[string]briefingItem     `json:"items,omitempty" jsonschema:"keyed by an id from the digest, such as pr:123 or notif:456"`
 	People   map[string]string           `json:"people,omitempty" jsonschema:"keyed by login from the digest: what that person is working on, at most 90 characters"`
@@ -105,7 +108,7 @@ type storedBriefing struct {
 	Snapshot  string                      `json:"snapshot"`
 	Viewer    string                      `json:"viewer"`
 	Headline  string                      `json:"headline"`
-	Points    []string                    `json:"points"`
+	Points    []briefingPoint             `json:"points"`
 	Pulse     string                      `json:"pulse"`
 	Items     map[string]briefingItem     `json:"items"`
 	People    map[string]string           `json:"people"`
@@ -114,6 +117,56 @@ type storedBriefing struct {
 	CI        string                      `json:"ci"`
 	Release   string                      `json:"release"`
 	Inbox     string                      `json:"inbox"`
+}
+
+// briefingPoint is one open thing that needs the viewer. Its place in the
+// list is its rank. Action is what the viewer should do about it, which the
+// page draws as a mark; Repo is used only by the view of all repositories.
+type briefingPoint struct {
+	Action string `json:"action,omitempty"`
+	Text   string `json:"text"`
+	Repo   string `json:"repo,omitempty"`
+}
+
+// pointActions is the set of actions a point may ask for.
+var pointActions = []string{"reply", "review", "fix", "merge", "close", "look"}
+
+// UnmarshalJSON also takes a bare string, as the text of a point with no
+// action: briefings saved before points had one, and agents still on the old
+// instructions, write them that way.
+func (p *briefingPoint) UnmarshalJSON(data []byte) error {
+	var text string
+	if json.Unmarshal(data, &text) == nil {
+		*p = briefingPoint{Text: text}
+		return nil
+	}
+	type plain briefingPoint
+	var object plain
+	if err := json.Unmarshal(data, &object); err != nil {
+		return err
+	}
+	*p = briefingPoint(object)
+	return nil
+}
+
+// checkPoints returns what is wrong with a briefing's points, apart from
+// their repositories, which only the view of all repositories has.
+func checkPoints(points []briefingPoint) []string {
+	problems := []string{}
+	if len(points) > maxPoints {
+		problems = append(problems, fmt.Sprintf("%d points; the limit is %d", len(points), maxPoints))
+	}
+	for index, point := range points {
+		label := fmt.Sprintf("points[%d]", index)
+		if strings.TrimSpace(point.Text) == "" {
+			problems = append(problems, label+".text is required")
+		}
+		tooLong(&problems, label+".text", point.Text, maxPoint)
+		if point.Action != "" && !slices.Contains(pointActions, point.Action) {
+			problems = append(problems, fmt.Sprintf("%s.action %q is not one of %s", label, point.Action, strings.Join(pointActions, ", ")))
+		}
+	}
+	return problems
 }
 
 func tooLong(problems *[]string, label, text string, limit int) {
@@ -125,21 +178,13 @@ func tooLong(problems *[]string, label, text string, limit int) {
 // checkBriefing returns every reason the briefing cannot be shown as written.
 func checkBriefing(in briefingInput, snapshot *Snapshot) []string {
 	problems := []string{}
-	if strings.TrimSpace(in.Headline) == "" {
-		problems = append(problems, "headline is required")
-	}
 	tooLong(&problems, "headline", in.Headline, maxHeadline)
 	tooLong(&problems, "writtenBy", in.Author, maxAuthor)
 	tooLong(&problems, "pulse", in.Pulse, maxHeadline)
 	tooLong(&problems, "ci", in.CI, maxNote)
 	tooLong(&problems, "release", in.Release, maxNote)
 	tooLong(&problems, "inbox", in.Inbox, maxNote)
-	if len(in.Points) > maxPoints {
-		problems = append(problems, fmt.Sprintf("%d points; the limit is %d", len(in.Points), maxPoints))
-	}
-	for index, point := range in.Points {
-		tooLong(&problems, fmt.Sprintf("points[%d]", index), point, maxPoint)
-	}
+	problems = append(problems, checkPoints(in.Points)...)
 
 	known := map[string]bool{}
 	for _, pr := range snapshot.OpenPRs {
@@ -314,7 +359,7 @@ func runMCP(process context.Context, repoFlag string) error {
 			stored.WrittenBy = "an agent"
 		}
 		if stored.Points == nil {
-			stored.Points = []string{}
+			stored.Points = []briefingPoint{}
 		}
 		if stored.Items == nil {
 			stored.Items = map[string]briefingItem{}

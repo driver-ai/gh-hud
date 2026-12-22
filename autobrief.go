@@ -165,13 +165,13 @@ type driftView struct {
 	Changes []string `json:"changes"`
 	More    int      `json:"more"`
 	// Due says enough changed for a new briefing, and Far that so much did
-	// that the briefing's headline should no longer lead the page.
+	// that the briefing folds away behind a button.
 	Due bool `json:"due"`
 	Far bool `json:"far"`
 }
 
-// farDrift is how much must have changed for a briefing's headline to give
-// way to the computed one: twice what makes a new briefing due.
+// farDrift is how much must have changed for a briefing to fold
+// away: twice what makes a new briefing due.
 const farDrift = 2 * driftThreshold
 
 // agedKept is how long what aged found is kept while the files it read are

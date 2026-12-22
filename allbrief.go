@@ -25,9 +25,11 @@ const allMCPInstructions = `gh hud shows one person what needs them across every
 
 To update it: call hud_digest, decide what most needs the viewer, then call hud_save_briefing once. Do not call GitHub yourself for this, and do not produce HTML or a page: the page renders your briefing.
 
-The reader is looking across repositories. Say which thing matters first and why, and name the repository when the title does not make it obvious. In headline, points and inbox write a pull request as owner/name#123: the page turns one that is a pull request in the digest into a link, and a bare #123 could be in any repository. Group what belongs together across repositories, such as the same change in several of them or one person waiting on the viewer in more than one place, rather than going through them one by one. A review asked of the viewer by name comes before one asked only of their team.
+The reader is looking across repositories. Say which thing matters first and why, and name the repository when the title does not make it obvious. In points and inbox write a pull request as owner/name#123: the page turns one that is a pull request in the digest into a link, and a bare #123 could be in any repository. Group what belongs together across repositories, such as the same change in several of them or one person waiting on the viewer in more than one place, rather than going through them one by one. A review asked of the viewer by name comes before one asked only of their team.
 
-Write for someone scanning. Every line is shown on a single line and cut off past its limit. Say what to do or what is notable, not what the page already shows (titles, counts, ages). Never mention work that is already merged or finished, or a notification about a pull request or issue that is closed or merged, in headline or points: those are for what is still open and needs the viewer.
+points are up to 4 open things that need the viewer, most urgent first. Their order is their rank: the page draws the first one strongest. Each has an action, the one thing the viewer should do: reply, review, fix, merge, close or look. The page draws the action as a mark in front of the line, so text names the thing and does not repeat the verb: write "Retry limit on webhook delivery #123", not "Review #123, which adds a retry limit". Do not write a headline. Set repo to the owner/name of the repository a point is about, and then text does not repeat it.
+
+Write for someone scanning. Every line is shown on a single line and cut off past its limit. Say what to do or what is notable, not what the page already shows (titles, counts, ages). Never mention work that is already merged or finished, or a notification about a pull request or issue that is closed or merged, in points: those are for what is still open and needs the viewer.
 
 summaries say in one sentence what each open pull request in openPullRequestsToSummarize changes and why, from its description, so the viewer knows what it is without opening it. Do not restate the title: add what it leaves out, such as the cause, the effect or the approach. When something stands between it and merging, lead with that: the pull request in stackedOn, items under "Still to do", a "do not merge" note, a decision left open, or a step someone must do by hand before or after merging. Claim only what the description says: keep its hedges ("likely", "unproven"), and do not call something opt-in, a replacement or a fix unless it says so. Leave out any whose description says nothing the title does not.
 
@@ -173,8 +175,8 @@ func buildAllDigest(snapshot *AllSnapshot, marks map[string]map[string]json.RawM
 }
 
 type allBriefingInput struct {
-	Headline string                  `json:"headline" jsonschema:"one sentence opening the page: what needs the viewer first across all their repositories, at most 140 characters"`
-	Points   []string                `json:"points,omitempty" jsonschema:"up to 4 open things that need the viewer, most urgent first, at most 120 characters each; name the repository when it is not obvious"`
+	Headline string                  `json:"headline,omitempty" jsonschema:"no longer shown on the page: leave it out"`
+	Points   []briefingPoint         `json:"points,omitempty" jsonschema:"up to 4 open things that need the viewer, most urgent first; their order is their rank. Each has an action, a text of at most 120 characters, and the repo it is about as owner/name"`
 	Items    map[string]briefingItem `json:"items,omitempty" jsonschema:"keyed by an id from the digest, such as owner/name|pr:123 or owner/name|notif:456"`
 	Summary  map[string]string       `json:"summaries,omitempty" jsonschema:"keyed by an id from openPullRequestsToSummarize: what it changes and why in one sentence that does not repeat the title, leading with whatever blocks its merge, at most 120 characters"`
 	Inbox    string                  `json:"inbox,omitempty" jsonschema:"one reading of the notifications, at most 170 characters"`
@@ -189,7 +191,7 @@ type storedAllBriefing struct {
 	Snapshot  string                  `json:"snapshot"`
 	Viewer    string                  `json:"viewer"`
 	Headline  string                  `json:"headline"`
-	Points    []string                `json:"points"`
+	Points    []briefingPoint         `json:"points"`
 	Items     map[string]briefingItem `json:"items"`
 	Summary   map[string]string       `json:"summaries"`
 	Inbox     string                  `json:"inbox"`
@@ -199,17 +201,21 @@ type storedAllBriefing struct {
 // written, with the same limits as a repository's.
 func checkAllBriefing(in allBriefingInput, snapshot *AllSnapshot) []string {
 	problems := []string{}
-	if strings.TrimSpace(in.Headline) == "" {
-		problems = append(problems, "headline is required")
-	}
 	tooLong(&problems, "headline", in.Headline, maxHeadline)
 	tooLong(&problems, "writtenBy", in.Author, maxAuthor)
 	tooLong(&problems, "inbox", in.Inbox, maxNote)
-	if len(in.Points) > maxPoints {
-		problems = append(problems, fmt.Sprintf("%d points; the limit is %d", len(in.Points), maxPoints))
+	problems = append(problems, checkPoints(in.Points)...)
+	repos := map[string]bool{}
+	for _, pr := range snapshot.PRs {
+		repos[pr.Repo] = true
+	}
+	for _, n := range snapshot.Notifications {
+		repos[n.Repo] = true
 	}
 	for index, point := range in.Points {
-		tooLong(&problems, fmt.Sprintf("points[%d]", index), point, maxPoint)
+		if point.Repo != "" && !repos[point.Repo] {
+			problems = append(problems, fmt.Sprintf("points[%d].repo %q is not a repository in the digest: use owner/name as the digest gives it", index, point.Repo))
+		}
 	}
 	known := map[string]bool{}
 	for _, pr := range snapshot.PRs {
@@ -320,7 +326,7 @@ func runAllMCP(process context.Context) error {
 			stored.WrittenBy = "an agent"
 		}
 		if stored.Points == nil {
-			stored.Points = []string{}
+			stored.Points = []briefingPoint{}
 		}
 		if stored.Items == nil {
 			stored.Items = map[string]briefingItem{}
