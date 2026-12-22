@@ -175,7 +175,7 @@ kbd { display: inline-block; min-width: 18px; padding: 0 4px; border: 1px solid 
    with a mark, in a column as wide as a state mark: the action it asks for, else what it is about. One with neither has a
    bullet there. Where a point names a repository (the view of all repositories) its name has a column of its own, which
    the rows share through a subgrid so the text lines up. */
-.points { display: grid; grid-template-columns: 15px minmax(0, 1fr); gap: 6px var(--mark-gap); max-width: 78ch; }
+.points { display: grid; grid-template-columns: 15px minmax(0, 1fr); gap: 6px var(--mark-gap); max-width: 110ch; }
 .points.repos { grid-template-columns: 15px fit-content(35%) minmax(0, 1fr); }
 .points li { display: grid; grid-column: 1 / -1; grid-template-columns: subgrid; color: var(--fg-2); }
 .points li:first-child { color: var(--fg); font-weight: 500; }
@@ -183,6 +183,15 @@ kbd { display: inline-block; min-width: 18px; padding: 0 4px; border: 1px solid 
 .points .act { color: var(--muted-fg); }
 .points .repo-tag { min-width: 0; padding-right: 6px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 400; }
 .points .none { margin: 0; color: var(--fg-2); }
+/* A long key or path with nowhere to break wraps inside its column, not past the card's edge. */
+.points .said { min-width: 0; overflow-wrap: anywhere; }
+/* A narrow card has no room for the names beside the text, so each goes on its own line above its point. */
+@container (max-width: 520px) {
+  .points.repos { grid-template-columns: 15px minmax(0, 1fr); }
+  .points.repos li > :nth-child(n + 2) { grid-column: 2; }
+  .points.repos li > span:nth-child(2):empty { display: none; }
+  .points.repos .repo-tag { justify-self: start; max-width: 100%; }
+}
 .points .glyph:empty::before { content: ""; width: 5px; height: 5px; background: var(--accent); border-radius: 1px; }
 /* A point whose pull request has merged since it was written is set back. Its merged mark's tip says why. */
 .points .stale .said { color: var(--muted-fg); text-decoration: line-through; }
@@ -207,7 +216,7 @@ kbd { display: inline-block; min-width: 18px; padding: 0 4px; border: 1px solid 
 /* Four across while the longest label fits on one line, then two by two, then one: never three with one left over. */
 .vitals { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 8px; align-content: start; }
 @container (max-width: 880px) { .vitals { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
-@container (max-width: 460px) { .vitals { grid-template-columns: minmax(0, 1fr); } }
+@container (max-width: 380px) { .vitals { grid-template-columns: minmax(0, 1fr); } }
 .vital { display: grid; gap: 1px; padding: 10px 12px; border: 1px solid var(--border); border-radius: 8px; background: var(--card); text-align: left; cursor: pointer; }
 .vital:hover { background: var(--muted); }
 .vital .k { display: flex; align-items: center; gap: 6px; font-size: 12px; color: var(--muted-fg); font-weight: 500; }
