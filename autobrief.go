@@ -188,10 +188,13 @@ const agedKept = time.Minute
 // collection, not here, where a poll that lands between the agent saving a
 // briefing and saving its facts would put the snapshot's in their place.
 func (d *dashboard) aged(ctx context.Context, writtenAt string) *driftView {
-	snapshot, saved := d.store.path("data.json"), d.store.path(briefedFile)
+	// The view of all repositories has no store of its own.
+	var snapshot, saved string
 	if d.all {
 		root := &Store{dir: rootDir()}
 		snapshot, saved = root.path(allFile), root.path(allBriefedFile)
+	} else {
+		snapshot, saved = d.store.path("data.json"), d.store.path(briefedFile)
 	}
 	key := writtenAt + "|" + stamp(snapshot) + "|" + stamp(saved)
 	d.mu.Lock()
