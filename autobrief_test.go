@@ -3,7 +3,9 @@ package main
 import (
 	"context"
 	"errors"
+	"os"
 	"os/exec"
+	"path/filepath"
 	"testing"
 	"time"
 )
@@ -199,6 +201,39 @@ func TestAged(t *testing.T) {
 	}
 	if view := d.aged(ctx, at); view == far || view == nil || view.Count != 1 {
 		t.Errorf("after another collection it tells of %+v, want the one change left", view)
+	}
+}
+
+// The view of all repositories has no store, so its files are found without one.
+func TestAgedAll(t *testing.T) {
+	ctx := context.Background()
+	home := t.TempDir()
+	t.Setenv("HOME", home)
+	t.Setenv("XDG_CONFIG_HOME", filepath.Join(home, "config"))
+	signedInAs(t, "dana-o")
+	root := &Store{dir: rootDir()}
+	if err := os.MkdirAll(root.dir, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	const at = "2026-03-02T09:00:00Z"
+	snapshot := &AllSnapshot{GeneratedAt: at, PRsAsOf: at, NotificationsAsOf: at, Viewer: Viewer{Login: "dana-o"}}
+	if err := saveAll(snapshot); err != nil {
+		t.Fatal(err)
+	}
+	put(t, root, allBriefingFile, storedAllBriefing{WrittenAt: at, Viewer: "dana-o"})
+	if err := saveBriefed(root, allBriefedFile, at, "dana-o", allBriefingFacts(snapshot)); err != nil {
+		t.Fatal(err)
+	}
+	d := &dashboard{all: true}
+	if view := d.aged(ctx, at); view != nil {
+		t.Fatalf("a briefing just written tells of %+v, want nothing", view)
+	}
+	snapshot.Notifications = []AllNotification{{Repo: "acme/billing", Notification: Notification{ID: "n1", Reason: "mention", UpdatedAt: "2026-03-02T10:00:00Z"}}}
+	if err := saveAll(snapshot); err != nil {
+		t.Fatal(err)
+	}
+	if view := d.aged(ctx, at); view == nil || view.Count != 1 {
+		t.Errorf("after a mention it tells of %+v, want that one change", view)
 	}
 }
 
