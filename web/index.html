@@ -32,9 +32,9 @@
   /* One distance from a state mark to the text beside it, and where that text starts in a row. */
   --mark-gap: 6px;
   --row-text: calc(16px + 15px + var(--mark-gap));
-  --you-bg: #fae8ff;
-  --you-fg: #8a0194;
-  --you-border: #f5d0fe;
+  --you-bg: #fde7f3;
+  --you-fg: #c0187f;
+  --you-border: #fbcfe8;
   --shadow: 0 1px 2px 0 rgb(0 0 0 / 0.05);
   --font: "Geist", ui-sans-serif, system-ui, -apple-system, "Segoe UI", sans-serif;
   --mono: "Geist Mono", ui-monospace, "SF Mono", Menlo, monospace;
@@ -50,7 +50,7 @@
     --muted: #1f1f1f; --hover: #2a2a2a; --border: #2e2e2e;
     --accent: #4d9bff; --accent-strong: #7ab4ff; --good: #2fc296; --bad: #f26464;
     --warn: #f0965a; --warn-mark: #f08a3c; --mark: #6b6b6b; --merged: #a989f5; --doing: #f2c94c;
-    --you-bg: #3a1040; --you-fg: #f0b4f7; --you-border: #5c1a63;
+    --you-bg: #45102f; --you-fg: #f9a8d4; --you-border: #6b1a4a;
     --shadow: none;
   }
 }
@@ -60,7 +60,7 @@
   --muted: #1f1f1f; --hover: #2a2a2a; --border: #2e2e2e;
   --accent: #4d9bff; --accent-strong: #7ab4ff; --good: #2fc296; --bad: #f26464;
   --warn: #f0965a; --warn-mark: #f08a3c; --mark: #6b6b6b; --merged: #a989f5; --doing: #f2c94c;
-  --you-bg: #3a1040; --you-fg: #f0b4f7; --you-border: #5c1a63;
+  --you-bg: #45102f; --you-fg: #f9a8d4; --you-border: #6b1a4a;
   --shadow: none;
 }
 
@@ -1169,7 +1169,7 @@ function notifMark(n) {
 // it changes the more squares are filled, one for under 50 up to five for 2,000 or more, and the filled ones are split
 // between green and red as its lines are between added and deleted. The tip has the numbers.
 // How many of the files a pull request changes were last edited by the viewer: a fact about it, shown wherever it
-// is listed, so it is a pencil and a count in the purple of the viewer's own. The tip has the words.
+// is listed, so it is a pencil and a count in the pink of the viewer's own. The tip has the words.
 function mineChip(pr) {
   const said = `${plural(pr.touchesMine.length, 'file')} you last edited`;
   return `<span class="chip you" role="img" aria-label="${said}" data-tip="${said}">${icon('pencil', 11)}<span class="tnum">${pr.touchesMine.length}</span></span>`;
