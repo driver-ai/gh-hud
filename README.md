@@ -20,7 +20,7 @@ gh extension install driver-ai/gh-hud
 gh hud
 ```
 
-Run it inside a clone of the repository to show that repository. Run elsewhere, it opens the page of all repositories. It collects from GitHub (about fifteen seconds the first time, five after that), opens the dashboard in your browser, and collects that repository again every five minutes while it runs. Each repository is at its own address, such as `http://127.0.0.1:7857/owner/name/`, and `http://127.0.0.1:7857/` is what needs you in all of them. Reloading the page collects straight away: it shows what it has, and the new collection replaces it part by part. Open pull requests, notifications and the newest CI runs land first, within two to four seconds; merged pull requests and releases follow.
+Run it inside a clone of the repository to show that repository. Run elsewhere, it opens the page of all repositories. It collects from GitHub (about fifteen seconds the first time, five after that), opens the dashboard in your browser, and collects that repository again every five minutes while it runs. Each repository is at its own address, such as `http://127.0.0.1:7857/owner/name/`, and `http://127.0.0.1:7857/` is what needs you in all of them. Reloading the page collects straight away: it shows what it has, and the new collection replaces it part by part. Open pull requests, notifications and the newest CI runs land first, within two to four seconds; merged pull requests and releases follow. The refresh button on the Notifications card collects only your notifications.
 
 A repository's page has three views, each at its own address:
 

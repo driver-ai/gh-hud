@@ -911,6 +911,7 @@ const PATHS = {
   eye: '<path d="M2.06 12.35a1 1 0 0 1 0-.7 10.75 10.75 0 0 1 19.88 0 1 1 0 0 1 0 .7 10.75 10.75 0 0 1-19.88 0"/><circle cx="12" cy="12" r="3"/>',
   tag: '<path d="M12.586 2.586A2 2 0 0 0 11.172 2H4a2 2 0 0 0-2 2v7.172a2 2 0 0 0 .586 1.414l8.704 8.704a2.426 2.426 0 0 0 3.42 0l6.58-6.58a2.426 2.426 0 0 0 0-3.42z"/><circle cx="7.5" cy="7.5" r=".5" fill="currentColor"/>',
   bell: '<path d="M6 8a6 6 0 0 1 12 0c0 7 3 9 3 9H3s3-2 3-9M10.3 21a1.94 1.94 0 0 0 3.4 0"/>',
+  refresh: '<path d="M3 12a9 9 0 0 1 9-9 9.75 9.75 0 0 1 6.74 2.74L21 8"/><path d="M21 3v5h-5"/><path d="M21 12a9 9 0 0 1-9 9 9.75 9.75 0 0 1-6.74-2.74L3 16"/><path d="M8 16H3v5"/>',
   bellOff: '<path d="M8.7 3A6 6 0 0 1 18 8a21.3 21.3 0 0 0 .6 5M17 17H3s3-2 3-9a4.67 4.67 0 0 1 .3-1.7M10.3 21a1.94 1.94 0 0 0 3.4 0M2 2l20 20"/>',
   spark: '<path d="M12 3l1.9 5.8a2 2 0 0 0 1.3 1.3L21 12l-5.8 1.9a2 2 0 0 0-1.3 1.3L12 21l-1.9-5.8a2 2 0 0 0-1.3-1.3L3 12l5.8-1.9a2 2 0 0 0 1.3-1.3z"/>',
   route: '<circle cx="6" cy="19" r="3"/><path d="M9 19h8.5a3.5 3.5 0 0 0 0-7h-11a3.5 3.5 0 0 1 0-7H15"/><circle cx="18" cy="5" r="3"/>',
@@ -2126,6 +2127,23 @@ function walksPanel() {
   </section>`;
 }
 
+// Set while gh hud reads the notifications again for the button on their card.
+let refreshing = false;
+async function refreshNotifications() {
+  if (refreshing) return;
+  refreshing = true;
+  const response = await send('POST', 'api/sync/notifications');
+  const failed = response && !response.ok ? (await response.json().catch(() => ({}))).error || `gh hud answered ${response.status}` : '';
+  // The new notifications are drawn before the button stops, so it never says done over the old ones.
+  if (response?.ok) await poll();
+  refreshing = false;
+  if (!response) say('gh hud is not running, so the notifications were not refreshed.');
+  else if (failed) say(`The notifications were not refreshed: ${failed}`);
+  render();
+}
+// It stays a button while it runs, rather than a disabled one, so it keeps the keyboard's focus.
+const refreshButton = () => `<div class="right"><button type="button" class="btn ghost icon" ${act('refresh')} aria-label="Refresh notifications" aria-disabled="${refreshing}" data-tip="${refreshing ? 'Refreshing notifications' : 'Refresh notifications'}">${refreshing ? '<span class="spin"></span>' : icon('refresh', 14)}</button></div>`;
+
 function inboxPanel() {
   const [about, worth, watch] = ['about', 'worth', 'watch'].map((group) => X.notifs[group].filter((n) => !notifDone(n)));
   const total = about.length + worth.length + watch.length;
@@ -2143,14 +2161,14 @@ function inboxPanel() {
   // A bar segment has a least width, so an empty one would still show.
   const segment = (group, count) => (count ? `<i class="${group}" style="flex:${count}"></i>` : '');
   if (!total) return `<section class="card" id="inbox">
-    <div class="card-h"><h2>Notifications <span class="count tnum">0</span></h2></div>
+    <div class="card-h"><h2>Notifications <span class="count tnum">0</span></h2>${refreshButton()}</div>
     ${ALL && !X.notifsIn ? stillCollecting : `<p class="empty">${(X.notifications ?? D.notifications).length ? 'No notifications left. You cleared them all.' : ALL ? `GitHub has no notifications for you${X.owner ? ` from ${esc(X.owner)}'s repositories` : ''}.` : 'GitHub has no notifications for you from this repository.'}</p>`}
   </section>`;
   // Nothing across repositories is known to touch the viewer's files, so there is no worth-a-look group to show.
   // Each group's heading carries its colour in the bar and its count, so the bar needs no legend of its own.
   const head = (group, label, count) => `<i class="sw ${group}"></i>${label} <span class="tnum">· ${count}</span>`;
   return `<section class="card" id="inbox">
-    <div class="card-h"><h2>Notifications <span class="count tnum">${total}</span></h2></div>
+    <div class="card-h"><h2>Notifications <span class="count tnum">${total}</span></h2>${refreshButton()}</div>
     ${B.inbox && wholeView() ? `<div class="agent-note">${agentLine(B.inbox)}</div>` : ''}
     <div class="nbar" role="img" aria-label="${about.length} about you, ${ALL ? '' : `${worth.length} worth a look, `}${watch.length} from watching ${ALL ? 'repositories' : 'the repository'}">${segment('about', about.length)}${segment('worth', worth.length)}${segment('watch', watch.length)}</div>
     <h3 class="sub-h">${head('about', 'About you', about.length)}</h3>
@@ -2693,6 +2711,7 @@ const ACTIONS = {
   unsub(arg) { clearNotifs(D.notifications.filter((n) => notifKey(n) === arg), true); },
   owner(arg) { state.owner = arg; store.set('owner', arg); deriveAll(); },
   doneall(arg) { clearNotifs(X.notifs[arg].filter((n) => !notifDone(n)), false); },
+  refresh() { refreshNotifications(); },
   // Ask gh hud to run the agent, and follow it until the briefing is saved or it fails.
   brief() { S.briefing = true; S.briefingAuto = false; S.briefingError = ''; send('POST', 'api/briefing'); setTimeout(poll, 2000); },
   snooze(arg) { const until = new Date(); until.setDate(until.getDate() + 1); until.setHours(8, 0, 0, 0); clear([[arg, { s: 'snooze', until: until.getTime() }]], 'Snoozed until 8am tomorrow.'); },
