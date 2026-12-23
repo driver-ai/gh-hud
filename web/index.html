@@ -290,10 +290,10 @@ a.chip.warn:hover { background: var(--warn-soft); border-color: var(--warn-mark)
 .list { border-top: 1px solid var(--border); }
 .row { border-bottom: 1px solid var(--border); }
 .list > .row:last-child { border-bottom: 0; }
-/* The edge of a row in Needs you says which kind it is, in place of a heading over each kind: the orange of the Need
-   you count for one to act on, the purple of your own files for one worth a look. The selected row's edge is the selection's. */
+/* The edge of a row in Needs you marks one to act on, in the orange of the Needs you count. A row that is only worth
+   a look has no edge and an eye before its chips. The selected row's edge is the selection's. */
 .row.tier-act { box-shadow: inset 3px 0 0 var(--warn-mark); }
-.row.tier-fyi { box-shadow: inset 3px 0 0 var(--you-fg); }
+.look-only { display: inline-flex; flex: none; color: var(--muted-fg); }
 .row.sel { background: var(--accent-soft); box-shadow: inset 3px 0 0 var(--accent); }
 .row.cleared { opacity: 0.55; }
 .row-head { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: start; }
@@ -1777,6 +1777,8 @@ const vitalButtons = (vitals) => `<div class="vitals">${vitals.map((v) => `<butt
 const wholeView = () => !ALL || !X.owner;
 
 /* ---------- Focus ---------- */
+// A row that asks nothing of the viewer says so with an eye, and the tip has the words.
+const LOOK_ONLY = `<span class="look-only" role="img" aria-label="Worth a look" data-tip="Worth a look">${icon('eye', 14)}</span>`;
 function queueRow(item) {
   const key = 'q:' + item.id;
   const isOpen = state.open.has(key);
@@ -1795,7 +1797,7 @@ function queueRow(item) {
         ${detailsButton(key, isOpen)}<span class="glyph">${pr ? prMark(pr) : notifMark(notif)}</span>
         <span class="row-body">
           ${titleLink(pr ? pr.url : notifUrl(notif), pr ? pr.title : notif.title, pr ? pr.number : notif.number)}
-          <span class="row-sub">${meta ? `<span class="row-meta">${meta}</span>` : ''}${item.chips.map((c) => c.html || chip(c.text, c.tone || '', c.tip)).join('')}${walkChip(pr || (notif.type === 'PullRequest' && (notif.pr || notif)))}</span>
+          <span class="row-sub">${meta ? `<span class="row-meta">${meta}</span>` : ''}${item.tier === 'fyi' ? LOOK_ONLY : ''}${item.chips.map((c) => c.html || chip(c.text, c.tone || '', c.tip)).join('')}${walkChip(pr || (notif.type === 'PullRequest' && (notif.pr || notif)))}</span>
         </span>
       </div>
       <div class="row-actions"><span class="swap ${cleared ? 'kept' : ''}"><span class="row-facts">${pr ? faces(pr) + age(pr.createdAt, 'Opened') + ciMark(pr) : age(notif.updatedAt, 'Last activity')}</span><span class="row-acts">${actions}</span></span></div>
@@ -1818,7 +1820,7 @@ function needsYou() {
   // Across repositories the pull requests in view are only the viewer's own and those asking for their review, and none is known to touch their files.
   const about = ALL
     ? 'Your stuck pull requests, reviews asked of you by name and unread mentions, from every repository, ranked. Done hides an item until it changes, here and on its repository\'s page. On a notification, Done is GitHub\'s Done too.'
-    : 'Orange edge: your stuck pull requests, reviews asked of you and unread mentions, ranked. Purple edge: open changes to files you last edited. Done hides an item until it changes. On a notification, Done is GitHub\'s Done too.';
+    : 'Orange edge: your stuck pull requests, reviews asked of you and unread mentions, ranked. Eye: open changes to files you last edited, worth a look. Done hides an item until it changes. On a notification, Done is GitHub\'s Done too.';
   return `<section class="card" id="needs">
     <div class="card-h"><h2>Needs you${ALL && (!X.prsIn || !X.notifsIn) ? '' : ` <span class="count tnum">${remaining}</span>`}</h2><div class="right">${infoButton('needs', 'Needs you')}</div></div>
     ${infoText('needs', about)}
