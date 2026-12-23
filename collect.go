@@ -1237,6 +1237,31 @@ func (c *collector) fetchNotifications(ctx context.Context) ([]Notification, err
 	return notifications, nil
 }
 
+// errNoSnapshot is why the notifications cannot be refreshed alone: there is
+// no snapshot of this account's to put them in.
+var errNoSnapshot = errors.New("nothing has been collected for this account yet")
+
+// refreshInbox puts the repository's notifications as GitHub has them now
+// into the saved snapshot and leaves the rest of it as it was, its date
+// included. The revision goes up, which is what tells an open page.
+func refreshInbox(ctx context.Context, repo Repo, store *Store) error {
+	viewer, err := whoAmI(ctx)
+	if err != nil {
+		return err
+	}
+	snapshot := store.snapshot()
+	if snapshot == nil || snapshot.Viewer.Login != viewer.Login {
+		return errNoSnapshot
+	}
+	notifications, err := (&collector{repo: repo, viewerID: viewer.ID}).fetchNotifications(ctx)
+	if err != nil {
+		return err
+	}
+	snapshot.Notifications = notifications
+	snapshot.Revision++
+	return store.saveSnapshot(snapshot)
+}
+
 // notificationReferrer is the id GitHub's own inbox puts on its links: the
 // node id of the viewer's notification thread. That is "NT_" and the
 // unpadded URL-safe base64 of the MessagePack array [0, viewer id,

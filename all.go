@@ -540,6 +540,32 @@ func (c *collector) inbox(ctx context.Context) ([]AllNotification, bool, error) 
 	return notifications, capped, nil
 }
 
+// refreshAllInbox is refreshInbox for the view of all repositories.
+func refreshAllInbox(ctx context.Context) error {
+	viewer, err := whoAmI(ctx)
+	if err != nil {
+		return err
+	}
+	snapshot := loadAll()
+	if snapshot == nil || snapshot.Viewer.Login != viewer.Login {
+		return errNoSnapshot
+	}
+	asOf := time.Now().UTC().Format(time.RFC3339)
+	notifications, capped, err := (&collector{viewerID: viewer.ID}).inbox(ctx)
+	if err != nil {
+		return err
+	}
+	snapshot.Notifications, snapshot.NotificationsAsOf, snapshot.Capped.Notifications = notifications, asOf, capped
+	// A new notification can name an issue the view did not show before.
+	var known []Issue
+	if snapshot.Tracker != nil {
+		known = snapshot.Tracker.Issues
+	}
+	snapshot.Tracker = savedTracker(snapshot, savedSnapshot, known)
+	snapshot.Revision++
+	return saveAll(snapshot)
+}
+
 // itemState is what GraphQL says of a pull request or an issue.
 type itemState struct {
 	State   string `json:"state"`
