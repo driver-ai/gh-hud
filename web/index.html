@@ -1369,6 +1369,15 @@ function notifUrl(n) {
   return n.referrer ? `${url}?notification_referrer_id=${encodeURIComponent(n.referrer)}` : url;
 }
 
+// The viewer's own review of a pull request, and whether it still answers it: they have not been asked again, and no
+// commit was made after it. GitHub says when a commit was made, not when it was pushed, so one made before the review
+// and pushed after it is not seen as a change.
+function myReview(pr) {
+  const mine = (pr.latestReviews || []).find((r) => r.login === X.me && r.state !== 'PENDING' && r.state !== 'DISMISSED');
+  if (!mine) return null;
+  return { at: mine.at, stands: !(pr.requested || []).includes(X.me) && !(pr.lastCommitAt && ts(pr.lastCommitAt) > ts(mine.at)) };
+}
+
 function buildQueue() {
   const items = [];
   for (const pr of X.open) {
@@ -1394,7 +1403,11 @@ function buildQueue() {
     } else if (!pr.isDraft && pr.requested.includes(X.me)) {
       items.push({ id: keyOf(pr.repo, 'pr:' + pr.number), tier: 'act', kind: 'review', pr, chips: [{ tone: 'accent', text: `Your review is asked · ${span(X.now - ts(pr.createdAt))}` }], weight: 40 + Math.min(20, days * 2) });
     } else if (!pr.isDraft && !isDeps(pr) && pr.touchesMine.length && X.now - ts(pr.updatedAt) < 7 * DAY) {
-      items.push({ id: keyOf(pr.repo, 'pr:' + pr.number), tier: 'fyi', kind: 'touch', pr, chips: [{ html: mineChip(pr) }], weight: 5 + Math.min(10, pr.touchesMine.length) });
+      // One the viewer has reviewed is answered, and is kept with the cleared rows until a commit follows the review.
+      const mine = myReview(pr);
+      const chips = [{ html: mineChip(pr) }];
+      if (mine && !mine.stands) chips.push({ text: 'Changed since your review', tip: `You reviewed it ${day(mine.at)}, and it has commits from after that.` });
+      items.push({ id: keyOf(pr.repo, 'pr:' + pr.number), tier: 'fyi', kind: 'touch', pr, chips, weight: 5 + Math.min(10, pr.touchesMine.length), reviewed: mine?.stands ? mine.at : '' });
     }
   }
   for (const n of X.notifications ?? D.notifications) {
@@ -1404,11 +1417,15 @@ function buildQueue() {
     // GitHub's notification for a review asked of a team says review_requested too. It is the team's to answer, not the viewer's.
     if (n.reason === 'review_requested' && n.pr?.asked === 'team') continue;
     if (n.pr && items.some((item) => item.pr === n.pr)) continue;
-    items.push({ id: notifKey(n), alias: 'notif:' + n.reason, tier: 'act', kind: 'notif', notif: n, chips: [{ tone: n.reason === 'security_alert' ? 'bad' : 'accent', text: REASONS[n.reason] || n.reason }], weight: 25 });
+    // A review asked in a notification is answered once the viewer's review follows it.
+    const mine = n.reason === 'review_requested' && n.pr ? myReview(n.pr) : null;
+    items.push({ id: notifKey(n), alias: 'notif:' + n.reason, tier: 'act', kind: 'notif', notif: n, chips: [{ tone: n.reason === 'security_alert' ? 'bad' : 'accent', text: REASONS[n.reason] || n.reason }], weight: 25, reviewed: mine?.stands && ts(mine.at) >= ts(n.updatedAt) ? mine.at : '' });
   }
   for (const item of items) {
     const note = B.items[item.id] || B.items[item.alias];
-    if (note) { item.why = note.why; item.rank = note.rank; }
+    // What the agent said of a pull request before the viewer reviewed it was said of another state of things.
+    const mine = item.pr && B.writtenAt ? myReview(item.pr) : null;
+    if (note && !(mine && ts(mine.at) > ts(B.writtenAt))) { item.why = note.why; item.rank = note.rank; }
   }
   const tier = { act: 0, fyi: 1 };
   return items.sort((a, b) => tier[a.tier] - tier[b.tier] || (a.rank ?? 99) - (b.rank ?? 99) || b.weight - a.weight);
@@ -1423,11 +1440,12 @@ const notifDone = (n) => { const mark = state.triage[notifKey(n)]; return mark?.
 const TIP_DONE = 'Hide until something changes on it';
 // Read-only has no Unsubscribe: it only exists on GitHub.
 const unsubButton = (n) => (S.readOnly ? '' : `<button type="button" class="btn ghost icon" ${act('unsub', notifKey(n))} aria-label="Unsubscribe" data-tip="Unsubscribe: only a mention brings it back">${icon('bellOff', 14)}</button>`);
+// A row is cleared by the viewer's own mark on it, or by their review of its pull request.
 function clearedAs(item) {
   const mark = state.triage[item.id];
-  if (!mark) return null;
-  if (mark.s === 'snooze') return mark.until > Date.now() ? 'snoozed' : null;
-  return mark.stamp === stampOf(item) ? 'done' : null;
+  if (mark?.s === 'snooze' && mark.until > Date.now()) return 'snoozed';
+  if (mark && mark.s !== 'snooze' && mark.stamp === stampOf(item)) return 'done';
+  return item.reviewed ? 'reviewed' : null;
 }
 
 /* ---------- shared pieces ---------- */
@@ -1590,7 +1608,8 @@ function briefing() {
 // button that has it write them again. A repository page and the view of all repositories draw the same card.
 // note goes under the headline or points, and held says why the agent's points are not shown. clear is the line for
 // when no points are drawn and nothing needs the viewer; with a queue, the stat says it.
-// A briefing ages in three steps. A point whose pull request has merged or closed since is crossed out. Once anything
+// A briefing ages in three steps. A point whose pull request has merged or closed since, or that asked for a review the
+// viewer has given since, is crossed out. Once anything
 // it was written from has changed, the line under it says what. And when that is far too much (status says so), or
 // every point's pull request is done, the points fold away under a button. Pulse's headline folds the same way.
 function briefLines(headline, points, { note = '', held = '', agent = true, computed = '', clear = '' } = {}) {
@@ -1606,7 +1625,7 @@ function briefLines(headline, points, { note = '', held = '', agent = true, comp
     : S.canBrief ? 'No briefing yet. Your agent can add its reading here.' : (ALL ? 'No briefing yet. Run <span class="mono">claude mcp add gh-hud-all -- gh hud mcp --all</span>, then ask your agent to update gh hud and its reading appears here.' : 'No briefing yet. Ask your agent to update gh hud and its reading appears here.');
   const line = (point) => {
     const gone = pointGone(point);
-    const mark = gone ? stateMark('', [gone.how === 'closed' ? 'closed' : 'merge', `${gone.how === 'closed' ? 'Closed' : 'Merged'} since your agent wrote this line. Update the briefing for a fresh reading.`, gone.how]) : pointMark(point);
+    const mark = gone ? doneMark(gone) : pointMark(point);
     return `<li class="${gone ? 'stale' : ''}"><span class="glyph">${mark}</span><span class="said">${withFaces(linkify(point))}${gone ? ` <span class="gone">${gone.how}${gone.at ? ' ' + day(gone.at) : ''}</span>` : ''}</span></li>`;
   };
   const list = points.length ? `<ul class="points">${points.map(line).join('')}</ul>` : '';
@@ -1680,14 +1699,14 @@ function actionMark(point) {
 function rankedLines(points, { note, held, agent, clear }) {
   const drift = B.writtenAt && S.briefingAt === B.writtenAt ? S.briefingDrift : null;
   const since = drift ? ` ${plural(drift.count, 'change')} since: ${linkify(drift.changes.join(', '))}${drift.more ? `, and ${drift.more} more` : ''}.` : '';
-  const fold = Boolean(B.writtenAt && agent && (drift?.far || (points.length && points.every((point) => pointGone(pointWords(point))))));
+  const fold = Boolean(B.writtenAt && agent && (drift?.far || (points.length && points.every(pointDone))));
   // ago() measures from the collection, which a briefing is usually newer than, so its age is measured from now.
   const when = B.writtenAt ? `<span data-tip="${esc(`${day(B.writtenAt)}, ${clock(B.writtenAt)}`)}">${span(Math.max(0, Date.now() - ts(B.writtenAt)))} ago</span>` : '';
   const ranked = B.writtenAt ? `Your agent ranked the points ${when}.${since}${held ? ' ' + held : ''}` : S.canBrief ? 'No briefing yet. Your agent can add its reading here.' : (ALL ? 'No briefing yet. Run <span class="mono">claude mcp add gh-hud-all -- gh hud mcp --all</span>, then ask your agent to update gh hud and its reading appears here.' : 'No briefing yet. Ask your agent to update gh hud and its reading appears here.');
   const withRepo = ALL && points.some((point) => point.repo);
   const line = (point) => {
-    const gone = pointGone(pointWords(point));
-    const mark = gone ? stateMark('', [gone.how === 'closed' ? 'closed' : 'merge', `${gone.how === 'closed' ? 'Closed' : 'Merged'} since your agent wrote this line. Update the briefing for a fresh reading.`, gone.how]) : actionMark(point);
+    const gone = pointDone(point);
+    const mark = gone ? doneMark(gone) : actionMark(point);
     // The number of what the point is about follows its words, unless they already give it.
     const target = pointTarget(point);
     const about = target?.number && !new RegExp(`#${target.number}\\b`).test(point.text) ? ` <a href="${esc(target.url)}" target="_blank" rel="noopener">#${target.number}</a>` : '';
@@ -1696,11 +1715,11 @@ function rankedLines(points, { note, held, agent, clear }) {
   };
   const list = points.length ? `<ul class="points${withRepo ? ' repos' : ''}">${points.map(line).join('')}</ul>` : '';
   const none = !points.length && clear ? `<p class="none">${esc(clear)}</p>` : '';
-  const button = briefButton(fold || drift?.due || points.some((point) => pointGone(pointWords(point))));
+  const button = briefButton(fold || drift?.due || points.some(pointDone));
   const failed = briefFailed();
   if (fold) {
     const open = state.open.has('earlier');
-    const why = since || (points.length ? ' Every pull request it names has closed or merged since.' : '');
+    const why = since || (!points.length ? '' : points.some((point) => pointDone(point)?.how === 'reviewed') ? ' Every pull request it names has closed, merged or had your review since.' : ' Every pull request it names has closed or merged since.');
     // A briefing with no points has nothing to open, so it has no button: only the line that says it is out of date.
     return `${note}
       ${none}
@@ -1749,6 +1768,22 @@ function pointGone(text) {
   return told ? { how: told.state, at: '' } : null;
 }
 const pointStale = (text) => Boolean(pointGone(text));
+// What became of what a point asks, since the agent wrote it: its pull request merged or closed, or, where the point
+// asks for a review, the viewer gave one that still stands.
+function pointDone(point) {
+  const words = pointWords(point);
+  const gone = pointGone(words);
+  if (gone || point.action !== 'review') return gone;
+  const pr = pointPr(words);
+  const mine = pr?.isOpen ? myReview(pr) : null;
+  return mine?.stands && (!B.writtenAt || ts(mine.at) > ts(B.writtenAt)) ? { how: 'reviewed', at: mine.at } : null;
+}
+// The mark of a point that is done: an icon, what its tip says happened, and the tone.
+const DONE_MARKS = { merged: ['merge', 'Merged', 'merged'], closed: ['closed', 'Closed', 'closed'], reviewed: ['check', 'You reviewed it', 'open'] };
+function doneMark(gone) {
+  const [name, what, tone] = DONE_MARKS[gone.how] || DONE_MARKS.merged;
+  return stateMark('', [name, `${what} since your agent wrote this line. Update the briefing for a fresh reading.`, tone]);
+}
 function pointMark(text) {
   const pr = pointPr(text);
   if (pr) return prMark(pr);
@@ -1788,7 +1823,9 @@ function queueRow(item) {
   // Who opened it is the first of the faces beside the row's buttons, and how long ago follows them, so neither is spelled out here.
   const meta = repoTag((pr || notif).repo);
   const actions = cleared
-    ? `<span class="chip">${cleared === 'snoozed' ? 'Snoozed' : state.triage[item.id].unsub ? 'Unsubscribed' : 'Done'}</span><button type="button" class="btn" ${act('restore', item.id)}>Restore</button>`
+    // A review is not a mark made here, so there is nothing to restore: the row comes back when the pull request changes.
+    ? cleared === 'reviewed' ? `<span class="chip" data-tip="${esc(`You reviewed it ${day(item.reviewed)}. It comes back if commits follow.`)}">Reviewed</span>`
+    : `<span class="chip">${cleared === 'snoozed' ? 'Snoozed' : state.triage[item.id].unsub ? 'Unsubscribed' : 'Done'}</span><button type="button" class="btn" ${act('restore', item.id)}>Restore</button>`
     // What can be done to the item, as the icons the Notifications card uses.
     : `${notif ? unsubButton(notif) : ''}<button type="button" class="btn ghost icon" ${act('snooze', item.id)} aria-label="Snooze" data-tip="Snooze: hide until 8am tomorrow (s)">${icon('clock', 15)}</button><button type="button" class="btn ghost icon" ${act('done', item.id)} aria-label="Done" data-tip="Done: ${TIP_DONE.toLowerCase()} (e)">${icon('check', 15)}</button>`;
   return `<li class="row tier-${item.tier} ${state.sel === item.id ? 'sel' : ''} ${cleared ? 'cleared' : ''}" data-item="${esc(item.id)}">
@@ -1819,8 +1856,8 @@ function needsYou() {
     : `<p class="empty">Nothing needs you. ${hidden ? 'You cleared everything.' : 'No failing checks, review requests or unread mentions.'}</p>`;
   // Across repositories the pull requests in view are only the viewer's own and those asking for their review, and none is known to touch their files.
   const about = ALL
-    ? 'Your stuck pull requests, reviews asked of you by name and unread mentions, from every repository, ranked. Done hides an item until it changes, here and on its repository\'s page. On a notification, Done is GitHub\'s Done too.'
-    : 'Orange edge: your stuck pull requests, reviews asked of you and unread mentions, ranked. Eye: open changes to files you last edited, worth a look. Done hides an item until it changes. On a notification, Done is GitHub\'s Done too.';
+    ? 'Your stuck pull requests, reviews asked of you by name and unread mentions, from every repository, ranked. Done hides an item until it changes, here and on its repository\'s page, and so does your review of it. On a notification, Done is GitHub\'s Done too.'
+    : 'Orange edge: your stuck pull requests, reviews asked of you and unread mentions, ranked. Eye: open changes to files you last edited, worth a look. Done hides an item until it changes, and so does your review of it. On a notification, Done is GitHub\'s Done too.';
   return `<section class="card" id="needs">
     <div class="card-h"><h2>Needs you${ALL && (!X.prsIn || !X.notifsIn) ? '' : ` <span class="count tnum">${remaining}</span>`}</h2><div class="right">${infoButton('needs', 'Needs you')}</div></div>
     ${infoText('needs', about)}
