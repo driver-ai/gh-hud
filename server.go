@@ -132,6 +132,10 @@ type dashboard struct {
 	// all marks the view of all repositories (see all.go).
 	all bool
 
+	// collecting is held by whatever is writing the snapshot, a collection or
+	// a refresh of the notifications alone, so neither saves over the other.
+	collecting sync.Mutex
+
 	mu       sync.Mutex
 	syncing  bool
 	progress string
@@ -408,11 +412,13 @@ func (d *dashboard) sync(ctx context.Context) {
 	}
 	go func() {
 		var err error
+		d.collecting.Lock()
 		if d.all {
 			_, err = collectAll(ctx, progress)
 		} else {
 			_, err = syncNow(ctx, d.repo, d.store, wait, progress)
 		}
+		d.collecting.Unlock()
 		d.mu.Lock()
 		d.syncing, d.progress = false, ""
 		if err != nil {
@@ -441,6 +447,28 @@ func (d *dashboard) syncAgain(ctx context.Context) {
 	d.mu.Unlock()
 	if !running {
 		d.sync(ctx)
+	}
+}
+
+// refreshNotifications reads the viewer's inbox again and nothing else, and
+// answers once the snapshot has it. While a collection runs it waits for the
+// end of it, since the collection may have read the inbox already.
+func (d *dashboard) refreshNotifications(w http.ResponseWriter, r *http.Request) {
+	d.collecting.Lock()
+	defer d.collecting.Unlock()
+	var err error
+	if d.all {
+		err = refreshAllInbox(r.Context())
+	} else {
+		err = refreshInbox(r.Context(), d.repo, d.store)
+	}
+	switch {
+	case errors.Is(err, errNoSnapshot):
+		sendError(w, http.StatusConflict, err.Error())
+	case err != nil:
+		sendError(w, http.StatusBadGateway, err.Error())
+	default:
+		w.WriteHeader(http.StatusNoContent)
 	}
 }
 
@@ -899,6 +927,9 @@ func (s *server) routes(ctx context.Context) http.Handler {
 		s.view(ctx).sync(ctx)
 		w.WriteHeader(http.StatusAccepted)
 	}))
+	mux.HandleFunc("POST /api/sync/notifications", s.guard(func(w http.ResponseWriter, r *http.Request) {
+		s.view(ctx).refreshNotifications(w, r)
+	}))
 	mux.HandleFunc("GET /state.json", s.guard(func(w http.ResponseWriter, r *http.Request) {
 		raw, _ := json.Marshal(map[string]any{"triage": s.allTriage()})
 		sendJSON(w, raw)
@@ -985,6 +1016,7 @@ func (s *server) routes(ctx context.Context) http.Handler {
 		d.sync(ctx)
 		w.WriteHeader(http.StatusAccepted)
 	})))
+	mux.HandleFunc("POST /{owner}/{name}/api/sync/notifications", s.guard(s.of((*dashboard).refreshNotifications)))
 	mux.HandleFunc("POST /{owner}/{name}/api/briefing", s.guard(s.of(func(d *dashboard, w http.ResponseWriter, r *http.Request) {
 		if s.agent == "" {
 			http.Error(w, "claude is not installed", http.StatusNotImplemented)
