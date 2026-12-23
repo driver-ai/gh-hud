@@ -32,9 +32,9 @@
   /* One distance from a state mark to the text beside it, and where that text starts in a row. */
   --mark-gap: 6px;
   --row-text: calc(16px + 15px + var(--mark-gap));
-  --you-bg: #fae8ff;
-  --you-fg: #8a0194;
-  --you-border: #f5d0fe;
+  --you-bg: #fde7f3;
+  --you-fg: #c0187f;
+  --you-border: #fbcfe8;
   --shadow: 0 1px 2px 0 rgb(0 0 0 / 0.05);
   --font: "Geist", ui-sans-serif, system-ui, -apple-system, "Segoe UI", sans-serif;
   --mono: "Geist Mono", ui-monospace, "SF Mono", Menlo, monospace;
@@ -50,7 +50,7 @@
     --muted: #1f1f1f; --hover: #2a2a2a; --border: #2e2e2e;
     --accent: #4d9bff; --accent-strong: #7ab4ff; --good: #2fc296; --bad: #f26464;
     --warn: #f0965a; --warn-mark: #f08a3c; --mark: #6b6b6b; --merged: #a989f5; --doing: #f2c94c;
-    --you-bg: #3a1040; --you-fg: #f0b4f7; --you-border: #5c1a63;
+    --you-bg: #45102f; --you-fg: #f9a8d4; --you-border: #6b1a4a;
     --shadow: none;
   }
 }
@@ -60,7 +60,7 @@
   --muted: #1f1f1f; --hover: #2a2a2a; --border: #2e2e2e;
   --accent: #4d9bff; --accent-strong: #7ab4ff; --good: #2fc296; --bad: #f26464;
   --warn: #f0965a; --warn-mark: #f08a3c; --mark: #6b6b6b; --merged: #a989f5; --doing: #f2c94c;
-  --you-bg: #3a1040; --you-fg: #f0b4f7; --you-border: #5c1a63;
+  --you-bg: #45102f; --you-fg: #f9a8d4; --you-border: #6b1a4a;
   --shadow: none;
 }
 
@@ -290,10 +290,10 @@ a.chip.warn:hover { background: var(--warn-soft); border-color: var(--warn-mark)
 .list { border-top: 1px solid var(--border); }
 .row { border-bottom: 1px solid var(--border); }
 .list > .row:last-child { border-bottom: 0; }
-/* The edge of a row in Needs you says which kind it is, in place of a heading over each kind: the orange of the Need
-   you count for one to act on, the purple of your own files for one worth a look. The selected row's edge is the selection's. */
+/* The edge of a row in Needs you marks one to act on, in the orange of the Needs you count. A row that is only worth
+   a look has no edge and an eye before its chips. The selected row's edge is the selection's. */
 .row.tier-act { box-shadow: inset 3px 0 0 var(--warn-mark); }
-.row.tier-fyi { box-shadow: inset 3px 0 0 var(--you-fg); }
+.look-only { display: inline-flex; flex: none; color: var(--muted-fg); }
 .row.sel { background: var(--accent-soft); box-shadow: inset 3px 0 0 var(--accent); }
 .row.cleared { opacity: 0.55; }
 .row-head { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: start; }
@@ -1169,7 +1169,7 @@ function notifMark(n) {
 // it changes the more squares are filled, one for under 50 up to five for 2,000 or more, and the filled ones are split
 // between green and red as its lines are between added and deleted. The tip has the numbers.
 // How many of the files a pull request changes were last edited by the viewer: a fact about it, shown wherever it
-// is listed, so it is a pencil and a count in the purple of the viewer's own. The tip has the words.
+// is listed, so it is a pencil and a count in the pink of the viewer's own. The tip has the words.
 function mineChip(pr) {
   const said = `${plural(pr.touchesMine.length, 'file')} you last edited`;
   return `<span class="chip you" role="img" aria-label="${said}" data-tip="${said}">${icon('pencil', 11)}<span class="tnum">${pr.touchesMine.length}</span></span>`;
@@ -1777,6 +1777,8 @@ const vitalButtons = (vitals) => `<div class="vitals">${vitals.map((v) => `<butt
 const wholeView = () => !ALL || !X.owner;
 
 /* ---------- Focus ---------- */
+// A row that asks nothing of the viewer says so with an eye, and the tip has the words.
+const LOOK_ONLY = `<span class="look-only" role="img" aria-label="Worth a look" data-tip="Worth a look">${icon('eye', 14)}</span>`;
 function queueRow(item) {
   const key = 'q:' + item.id;
   const isOpen = state.open.has(key);
@@ -1795,7 +1797,7 @@ function queueRow(item) {
         ${detailsButton(key, isOpen)}<span class="glyph">${pr ? prMark(pr) : notifMark(notif)}</span>
         <span class="row-body">
           ${titleLink(pr ? pr.url : notifUrl(notif), pr ? pr.title : notif.title, pr ? pr.number : notif.number)}
-          <span class="row-sub">${meta ? `<span class="row-meta">${meta}</span>` : ''}${item.chips.map((c) => c.html || chip(c.text, c.tone || '', c.tip)).join('')}${walkChip(pr || (notif.type === 'PullRequest' && (notif.pr || notif)))}</span>
+          <span class="row-sub">${meta ? `<span class="row-meta">${meta}</span>` : ''}${item.tier === 'fyi' ? LOOK_ONLY : ''}${item.chips.map((c) => c.html || chip(c.text, c.tone || '', c.tip)).join('')}${walkChip(pr || (notif.type === 'PullRequest' && (notif.pr || notif)))}</span>
         </span>
       </div>
       <div class="row-actions"><span class="swap ${cleared ? 'kept' : ''}"><span class="row-facts">${pr ? faces(pr) + age(pr.createdAt, 'Opened') + ciMark(pr) : age(notif.updatedAt, 'Last activity')}</span><span class="row-acts">${actions}</span></span></div>
@@ -1818,7 +1820,7 @@ function needsYou() {
   // Across repositories the pull requests in view are only the viewer's own and those asking for their review, and none is known to touch their files.
   const about = ALL
     ? 'Your stuck pull requests, reviews asked of you by name and unread mentions, from every repository, ranked. Done hides an item until it changes, here and on its repository\'s page. On a notification, Done is GitHub\'s Done too.'
-    : 'Orange edge: your stuck pull requests, reviews asked of you and unread mentions, ranked. Purple edge: open changes to files you last edited. Done hides an item until it changes. On a notification, Done is GitHub\'s Done too.';
+    : 'Orange edge: your stuck pull requests, reviews asked of you and unread mentions, ranked. Eye: open changes to files you last edited, worth a look. Done hides an item until it changes. On a notification, Done is GitHub\'s Done too.';
   return `<section class="card" id="needs">
     <div class="card-h"><h2>Needs you${ALL && (!X.prsIn || !X.notifsIn) ? '' : ` <span class="count tnum">${remaining}</span>`}</h2><div class="right">${infoButton('needs', 'Needs you')}</div></div>
     ${infoText('needs', about)}
