@@ -912,7 +912,7 @@ const PATHS = {
   circleX: '<circle cx="12" cy="12" r="10"/><path d="m15 9-6 6M9 9l6 6"/>',
   pencil: '<path d="M21.174 6.812a1 1 0 0 0-3.986-3.987L3.842 16.174a2 2 0 0 0-.5.83l-1.321 4.352a.5.5 0 0 0 .623.622l4.353-1.32a2 2 0 0 0 .83-.497z"/><path d="m15 5 4 4"/>',
   eye: '<path d="M2.06 12.35a1 1 0 0 1 0-.7 10.75 10.75 0 0 1 19.88 0 1 1 0 0 1 0 .7 10.75 10.75 0 0 1-19.88 0"/><circle cx="12" cy="12" r="3"/>',
-  search: '<path d="m21 21-4.34-4.34"/><circle cx="11" cy="11" r="8"/>',
+  diff: '<path d="M6 22a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h8a2.4 2.4 0 0 1 1.704.706l3.588 3.588A2.4 2.4 0 0 1 20 8v12a2 2 0 0 1-2 2z"/><path d="M9 10h6M12 13V7M9 17h6"/>',
   tag: '<path d="M12.586 2.586A2 2 0 0 0 11.172 2H4a2 2 0 0 0-2 2v7.172a2 2 0 0 0 .586 1.414l8.704 8.704a2.426 2.426 0 0 0 3.42 0l6.58-6.58a2.426 2.426 0 0 0 0-3.42z"/><circle cx="7.5" cy="7.5" r=".5" fill="currentColor"/>',
   bell: '<path d="M6 8a6 6 0 0 1 12 0c0 7 3 9 3 9H3s3-2 3-9M10.3 21a1.94 1.94 0 0 0 3.4 0"/>',
   refresh: '<path d="M3 12a9 9 0 0 1 9-9 9.75 9.75 0 0 1 6.74 2.74L21 8"/><path d="M21 3v5h-5"/><path d="M21 12a9 9 0 0 1-9 9 9.75 9.75 0 0 1-6.74-2.74L3 16"/><path d="M8 16H3v5"/>',
@@ -1580,7 +1580,7 @@ function briefing() {
   const deploy = X.ci.find((w) => /deploy/i.test(w.name));
   const vitals = [
     { go: 'focus:needs', glyph: 'target', label: 'Need you', value: acts.length, tone: acts.length ? 'warn' : 'good', note: fyi.length ? `${fyi.length} more worth a look` : 'Nothing else flagged' },
-    { go: 'focus:reviews', glyph: 'search', label: 'Waiting for review', value: live.length, tone: '', note: queue.length - live.length ? `${queue.length - live.length} more gone quiet` : 'None gone quiet' },
+    { go: 'focus:reviews', glyph: 'diff', label: 'Waiting for review', value: live.length, tone: '', note: queue.length - live.length ? `${queue.length - live.length} more gone quiet` : 'None gone quiet' },
     X.ci.length ? { go: 'focus:ci', glyph: 'ci', label: 'CI', value: red.length ? `${red.length} red` : 'Healthy', tone: red.length ? 'bad' : 'good', note: deploy?.lastSuccess ? `deployed ${ago(deploy.lastSuccess.createdAt)}` : '' }
       // Without workflow runs there is nothing to call healthy. Checks from elsewhere can still fail on pull requests.
       : !X.ciIn ? { go: 'focus:ci', glyph: 'ci', label: 'CI', value: '…', tone: '', note: STILL }
@@ -1677,7 +1677,7 @@ function pointTarget(point) {
   return n ? { url: notifUrl(n), number: n.number || 0, repo: n.repo || D.repo } : null;
 }
 // What each action a point asks for is drawn as: a Lucide icon and the name its tip gives.
-const ACTION_MARKS = { reply: ['reply', 'Reply'], review: ['search', 'Review'], fix: ['wrench', 'Fix'], merge: ['merge', 'Merge'], close: ['circleX', 'Close'], look: ['eye', 'Worth a look'] };
+const ACTION_MARKS = { reply: ['reply', 'Reply'], review: ['diff', 'Review'], fix: ['wrench', 'Fix'], merge: ['merge', 'Merge'], close: ['circleX', 'Close'], look: ['eye', 'Worth a look'] };
 // A point's words with each bare #123 written in full, as owner/name#123, where the point names its repository: what
 // the lookups across repositories read, so the link, the gone mark and the fold all mean the same pull request.
 function pointWords(point) {
@@ -1982,7 +1982,7 @@ function homeBrief() {
   const pending = { value: '…', tone: '', note: STILL };
   const vitals = [
     { go: 'focus:needs', glyph: 'target', label: 'Need you', ...(X.prsIn && X.notifsIn ? { value: acts.length, tone: acts.length ? 'warn' : 'good', note: where.length > 1 ? `in ${plural(where.length, 'repository', 'repositories')}` : where.length ? `in ${X.label(where[0])}` : 'Nothing flagged' } : pending) },
-    { go: 'focus:needs', glyph: 'search', label: 'Waiting on your review', ...(X.prsIn ? { value: asked.length, tone: '', note: asked.length ? `oldest ${span(X.now - Math.min(...asked.map((pr) => ts(pr.createdAt))))}` : 'None asked of you' } : pending) },
+    { go: 'focus:needs', glyph: 'diff', label: 'Waiting on your review', ...(X.prsIn ? { value: asked.length, tone: '', note: asked.length ? `oldest ${span(X.now - Math.min(...asked.map((pr) => ts(pr.createdAt))))}` : 'None asked of you' } : pending) },
     { go: 'focus:work', glyph: 'pr', label: 'Your open pull requests', ...(X.prsIn ? { value: mine.length, tone: '', note: held ? `${held} held up` : mine.length ? 'None held up' : 'None open' } : pending) },
     { go: 'focus:inbox', glyph: 'bell', label: 'Unread notifications', ...(X.notifsIn ? { value: unread.length, tone: '', note: `${unread.filter((n) => n.reason !== 'subscribed').length} about you` } : pending) },
   ];
