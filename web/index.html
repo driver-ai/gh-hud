@@ -1663,6 +1663,10 @@ const ACTION_MARKS = { reply: ['reply', 'Reply'], review: ['eye', 'Review'], fix
 function pointWords(point) {
   const target = pointTarget(point);
   const words = ALL && point.repo ? point.text.replace(/(?<![\w&/.-])#(\d{2,5})\b/g, `${point.repo}#$1`) : point.text;
+  // The ref can still name a finished pull request after it drops out of the open list.
+  const [repo, id] = unkey(point.ref);
+  const pr = ALL && /^pr:(\d+)$/.exec(id);
+  if (pr && repo) return `${repo}#${pr[1]} ${words}`;
   // What the point is about leads the words, so it is the pull request the gone mark and the fold go by.
   return target?.number ? `${ALL ? target.repo : ''}#${target.number} ${words}` : words;
 }
